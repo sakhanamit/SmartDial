@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>SmartDial — Modern Android Phone Dialer</title>
+  <meta name="description" content="SmartDial is a modern Android phone dialer built with Kotlin, Jetpack Compose, and Material 3 featuring 9:16 full-screen caller ID, ongoing call notification controls, T9 smart search, spam reversal, and Indian-language caller announcements.">
+  <style>
+    :root {
+      --bg-light: #f4f7f7;
+      --bg-dark: #071014;
+      --surface-light: #ffffff;
+      --surface-dark: #0e1c22;
+      --surface-alt-light: #e7f1f0;
+      --surface-alt-dark: #132831;
+      --text-light: #102026;
+      --text-dark: #edf6f6;
+      --muted-light: #4b646d;
+      --muted-dark: #9eb6be;
+      --brand-light: #0f766e;
+      --brand-dark: #2dd4bf;
+      --brand-on-light: #ffffff;
+      --brand-on-dark: #062120;
+      --border-light: rgba(16, 32, 38, 0.12);
+      --border-dark: rgba(237, 246, 246, 0.14);
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-alt: var(--surface-alt-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --brand: var(--brand-light);
+      --brand-on: var(--brand-on-light);
+      --border: var(--border-light);
+
+      color-scheme: light dark;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface-alt: var(--surface-alt-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --brand: var(--brand-dark);
+        --brand-on: var(--brand-on-dark);
+        --border: var(--border-dark);
+      }
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      --bg: var(--bg-dark);
+      --surface: var(--surface-dark);
+      --surface-alt: var(--surface-alt-dark);
+      --text: var(--text-dark);
+      --muted: var(--muted-dark);
+      --brand: var(--brand-dark);
+      --brand-on: var(--brand-on-dark);
+      --border: var(--border-dark);
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-alt: light-dark(var(--surface-alt-light), var(--surface-alt-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --brand: light-dark(var(--brand-light), var(--brand-dark));
+        --brand-on: light-dark(var(--brand-on-light), var(--brand-on-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      accent-color: var(--brand);
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, color-mix(in srgb, var(--brand) 20%, transparent), transparent),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    .container {
+      width: min(1040px, 100% - 2rem);
+      margin-inline: auto;
+    }
+
+    header {
+      padding: 1.25rem 0;
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      background: color-mix(in srgb, var(--bg) 80%, transparent);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-weight: 700;
+      font-size: 1.15rem;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .logo-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #14b8a6, #0f766e);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 800;
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .theme-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 0.45rem 0.9rem;
+      font: inherit;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+
+    .hero {
+      padding: clamp(3rem, 7vw, 5.5rem) 0 clamp(2rem, 5vw, 3.5rem);
+      text-align: center;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: var(--surface-alt);
+      color: var(--brand);
+      border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent);
+      border-radius: 999px;
+      padding: 0.35rem 0.95rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      margin-bottom: 1.2rem;
+    }
+
+    h1 {
+      margin: 0 auto 1rem;
+      max-width: 18ch;
+      font-size: clamp(2rem, 1.3rem + 3vw, 3.6rem);
+      line-height: 1.1;
+      letter-spacing: -0.025em;
+    }
+
+    .subtitle {
+      margin: 0 auto 2rem;
+      max-width: 62ch;
+      color: var(--muted);
+      font-size: clamp(1rem, 0.95rem + 0.4vw, 1.2rem);
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.85rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.85rem 1.5rem;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.98rem;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .btn-primary {
+      background: var(--brand);
+      color: var(--brand-on);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .meta-strip {
+      margin-top: 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 1.25rem;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+
+    section {
+      padding: 2.5rem 0;
+    }
+
+    h2 {
+      font-size: clamp(1.35rem, 1.1rem + 1.2vw, 2rem);
+      margin: 0 0 1.25rem;
+      letter-spacing: -0.015em;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 1rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 1.35rem;
+    }
+
+    .card h3 {
+      margin: 0 0 0.4rem;
+      font-size: 1.05rem;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .release-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: clamp(1.35rem, 3vw, 2rem);
+    }
+
+    .release-box ul {
+      margin: 0.75rem 0 0;
+      padding-left: 1.2rem;
+      color: var(--muted);
+    }
+
+    .release-box li {
+      margin-bottom: 0.45rem;
+    }
+
+    .release-box strong {
+      color: var(--text);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      margin-top: 3rem;
+      padding: 1.75rem 0 2.5rem;
+      color: var(--muted);
+      font-size: 0.875rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    footer a {
+      color: var(--brand);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="logo" href="#">
+        <span class="logo-mark" aria-hidden="true">S</span>
+        <span>SmartDial</span>
+      </a>
+      <div class="nav-actions">
+        <a class="btn btn-secondary" style="padding:0.45rem 0.95rem;font-size:0.875rem;" href="https://github.com/sakhanamit/SmartDial">GitHub</a>
+        <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="badge">v1.5.3 Release &bull; Android 8.0+ (API 26&ndash;35)</div>
+      <h1>A crisp, modern Android phone dialer.</h1>
+      <p class="subtitle">
+        Built with Kotlin, Jetpack Compose, and Material 3. Full-screen 9:16 caller ID,
+        glassmorphic 50% blur bottom control tray, ongoing call notification controls,
+        safe reversible spam blocking, and Indian-language caller announcements.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://drive.google.com/file/d/1IsSiQrY95UnyGGPUGckKGzWo4SYVuGoP/view?usp=drivesdk">
+          Download SmartDial v1.5.3 APK
+        </a>
+        <a class="btn btn-secondary" href="https://drive.google.com/drive/folders/158PRLr982dAVFbcUDxCdiJ5nSvMfgybP">
+          Project Folder (Drive)
+        </a>
+        <a class="btn btn-secondary" href="RELEASE_NOTES.md">
+          Release Notes
+        </a>
+      </div>
+      <div class="meta-strip">
+        <span>Signed APK &bull; 6.9 MB</span>
+        <span>versionCode 9</span>
+        <span>28 / 28 unit tests passing</span>
+        <span>Kotlin &bull; Jetpack Compose &bull; Room v5</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Core Features</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>9:16 Full-Screen Caller ID</h3>
+          <p>Sharp full-screen incoming call portraits with a built-in 9:16 rectangle cropper (rule-of-thirds guides, pinch zoom &amp; pan) and automatic WebP/JPEG size optimization.</p>
+        </article>
+        <article class="card">
+          <h3>Ongoing Call Notification</h3>
+          <p>Pressing Home during a call keeps it visible in the notification shade with a live timer and one-tap <strong>Speaker</strong>, <strong>Mute</strong>, and <strong>End</strong> buttons.</p>
+        </article>
+        <article class="card">
+          <h3>4 Working Call Layouts</h3>
+          <p>Choose Side-by-Side Circular, Horizontal Swipe Slider (bidirectional), Vertical Swipe Up/Down, or Floating Pills with stationary gesture zones.</p>
+        </article>
+        <article class="card">
+          <h3>Reversible Spam &amp; Block</h3>
+          <p>Warning confirmation dialogs prevent accidental taps, an Undo snackbar reverses immediately, and <strong>Unblock</strong> / <strong>Not Spam</strong> actions stay available in Call History.</p>
+        </article>
+        <article class="card">
+          <h3>Merged Contacts &amp; Clean T9 Dialer</h3>
+          <p>Multiple numbers for the same contact merge into one row. The dialer hides contacts until typing and displays hyphen-free digits directly above the keypad.</p>
+        </article>
+        <article class="card">
+          <h3>Indian-Language Announcements</h3>
+          <p>Spoken incoming caller announcements in English (India) plus 10 Indian languages via Android TextToSpeech, with zero clutter on the call screen.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="release-box">
+        <h2 style="margin-top:0;">What's New in v1.5.3</h2>
+        <ul>
+          <li><strong>Unblock &amp; Not Spam reversal:</strong> Reverse blocked or spam-marked entries anytime directly inside Call History.</li>
+          <li><strong>Warning dialogs + Undo:</strong> Confirmation prompt before blocking or marking spam, plus a one-tap Undo snackbar.</li>
+          <li><strong>Clean headers &amp; bottom tabs:</strong> Removed top-right Settings gear icons across screens; bottom bar is now <strong>Recents &bull; Contacts &bull; Dialer &bull; Settings</strong>.</li>
+          <li><strong>Call screen cleanup:</strong> Removed the long Record Call bar (keeping the circular Record button) and removed the visual announcement banner.</li>
+          <li><strong>9:16 photo cropper &amp; layout fixes:</strong> Matches full-screen incoming caller ID and fixes horizontal/vertical swipe gestures.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container">
+    <span>SmartDial (<code>com.smartdial.app</code>) &mdash; Kotlin &bull; Jetpack Compose &bull; Material 3</span>
+    <span>
+      <a href="README.md">README</a> &bull;
+      <a href="RELEASE_NOTES.md">Changelog</a> &bull;
+      <a href="https://github.com/sakhanamit/SmartDial">GitHub</a>
+    </span>
+  </footer>
+
+  <script>
+    (function () {
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      const btn = document.getElementById("themeToggle");
+      const mql = window.matchMedia("(prefers-color-scheme: dark)");
+
+      function renderedScheme() {
+        if (meta.content === "light" || meta.content === "dark") return meta.content;
+        return mql.matches ? "dark" : "light";
+      }
+
+      function updateLabel() {
+        btn.textContent = renderedScheme() === "dark" ? "Light Mode" : "Dark Mode";
+      }
+
+      btn.addEventListener("click", function () {
+        const target = renderedScheme() === "dark" ? "light" : "dark";
+        const system = mql.matches ? "dark" : "light";
+        try {
+          if (target === system) {
+            localStorage.removeItem("color-scheme");
+            meta.content = "light dark";
+          } else {
+            localStorage.setItem("color-scheme", target);
+            meta.content = target;
+          }
+        } catch (_) {
+          meta.content = target === system ? "light dark" : target;
+        }
+        updateLabel();
+      });
+
+      mql.addEventListener("change", updateLabel);
+      window.addEventListener("storage", function (e) {
+        if (e.key === "color-scheme") {
+          meta.content = e.newValue === "light" || e.newValue === "dark" ? e.newValue : "light dark";
+          updateLabel();
+        }
+      });
+
+      updateLabel();
+    })();
+  </script>
+</body>
+</html>

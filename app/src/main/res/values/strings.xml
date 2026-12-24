@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SmartDial</string>
+    <string name="nav_recents">Recents</string>
+    <string name="nav_contacts">Contacts</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_dialer">Dialer</string>
+    <string name="incoming_call">Incoming call</string>
+    <string name="connecting">Connecting…</string>
+    <string name="call_connected">Call Connected</string>
+    <string name="call_ended">Call Ended</string>
+    <string name="call_on_hold">On Hold</string>
+    <string name="accept">Accept</string>
+    <string name="decline">Decline</string>
+    <string name="end_call">End Call</string>
+    <string name="quick_reply">Quick Reply</string>
+    <string name="spam_banner_title">Call Blocked | Suspected Spam</string>
+    <string name="spam_banner_subtitle">Number from a high-volume spam pool.</string>
+    <string name="block">Block</string>
+    <string name="report_spam">Report Spam</string>
+    <string name="record">Record</string>
+    <string name="stop_recording">Stop Recording</string>
+    <string name="add_favorite">Add Favorite</string>
+    <string name="dedicated_favorites">Dedicated Favorites</string>
+    <string name="call_history">Call History</string>
+</resources>
