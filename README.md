@@ -3,8 +3,7 @@
 A modern, fast, production-ready Android phone dialer built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, **DataStore**, and the **Android Telecom framework** (`InCallService` + `CallScreeningService`).
 
 **Latest Release:** `v1.5.3` (`versionCode = 9`, signed R8-shrunk APK, `6.9 MB`)
-- **Direct APK Download:** [SmartDial-v1.5.3-release.apk (Google Drive)](https://drive.google.com/file/d/1IsSiQrY95UnyGGPUGckKGzWo4SYVuGoP/view?usp=drivesdk)
-- **Project Folder Backup:** [SmartDial Project Folder (Google Drive)](https://drive.google.com/drive/folders/158PRLr982dAVFbcUDxCdiJ5nSvMfgybP)
+- **Direct APK Download:** [SmartDial-v1.5.3-release.apk 
 - **Release Notes:** [RELEASE_NOTES.md](RELEASE_NOTES.md)
 - **Landing Page:** [index.html](index.html)
 
