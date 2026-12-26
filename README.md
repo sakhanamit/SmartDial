@@ -1,91 +1,117 @@
-# SmartDial — Android Phone Dialer
+<p align="center">
+  <img src="assets/smartdial-banner.svg" alt="SmartDial — Modern Android Phone Dialer" width="100%" />
+</p>
 
-A modern, fast, production-ready Android phone dialer built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, **DataStore**, and the **Android Telecom framework** (`InCallService` + `CallScreeningService`).
+<p align="center">
+  <a href="https://github.com/sakhanamit/SmartDial/releases/tag/SmartDial-v1.5.3">
+    <img src="https://img.shields.io/badge/release-v1.5.3-0f766e?style=for-the-badge&logo=android&logoColor=white" alt="Latest Release v1.5.3" />
+  </a>
+  <a href="https://sakhanamit.github.io/SmartDial/">
+    <img src="https://img.shields.io/badge/website-live-14b8a6?style=for-the-badge&logo=githubpages&logoColor=white" alt="Live Website" />
+  </a>
+  <img src="https://img.shields.io/badge/API-26--35-2dd4bf?style=for-the-badge&logo=android&logoColor=062120" alt="Android API 26 to 35" />
+  <img src="https://img.shields.io/badge/Kotlin-2.0.21-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.0.21" />
+  <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3-4285f4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose Material 3" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-0f766e?style=for-the-badge" alt="MIT License" />
+  </a>
+</p>
 
-**Latest Release:** `v1.5.3` (`versionCode = 9`, signed R8-shrunk APK, `6.9 MB`)
-- **Direct APK Download:** [SmartDial-v1.5.3-release.apk 
-- **Release Notes:** [RELEASE_NOTES.md](RELEASE_NOTES.md)
-- **Landing Page:** [index.html](index.html)
+<p align="center">
+  <strong>A modern, fast, privacy-first Android phone dialer</strong> built with Kotlin, Jetpack Compose, Material 3, Room, DataStore, and Android Telecom.<br />
+  <a href="https://github.com/sakhanamit/SmartDial/releases/download/SmartDial-v1.5.3/SmartDial-v1.5.3-release.apk"><strong>Download APK (v1.5.3)</strong></a>
+  &bull;
+  <a href="https://sakhanamit.github.io/SmartDial/"><strong>Live Website</strong></a>
+  &bull;
+  <a href="RELEASE_NOTES.md"><strong>Release Notes</strong></a>
+  &bull;
+  <a href="SECURITY.md"><strong>Security</strong></a>
+</p>
 
 ---
 
-## Highlights & Features
+## Why SmartDial?
 
-### Incoming & Active Call Experience (`CallScreen.kt`, `CallButtonLayouts.kt`)
-- **Full-screen caller ID** with crisp, unblurred 9:16 portrait photos (no announcement banner clutter on the incoming screen).
-- **50% opacity glassmorphic blur strictly confined to the bottom control tray** (`BlurredBottomTray.kt`), plus optional full-screen blur comparison mode in Settings.
-- **4 working incoming call button layouts** with stationary touch containers so gestures never jitter:
-  - Side-by-Side Circular (with pulsing Accept ring)
-  - Horizontal Swipe Slider (swipe right to accept, swipe left to decline, or tap either)
-  - Vertical Swipe Up/Down (swipe up to accept, swipe down to decline, or tap either)
-  - Floating Pill Buttons
-- **5-frame horizontal call-connection transition** (`INCOMING` → `ANSWERING` → `MORPHING` → `CONNECTING` → `CONNECTED`).
-- **Enlarged `64dp` in-call control buttons**: Mute, Keypad (DTMF sheet), Speaker, Hold, Add Call, circular Record button, Video, Block, and prominent End Call pill. (Long `Record Call` bar removed for a cleaner tray.)
-- **Ongoing call notification with controls** (`CallNotificationManager.kt`, `CallNotificationActionReceiver.kt`): Pressing Home during a call keeps it visible in the notification panel (foreground `phoneCall` service for Telecom calls) with a live chronometer timer and **Speaker**, **Mute**, and **End** buttons.
-
-### Call History & Spam Safety (`RecentsScreen.kt`)
-- Filter chips (`All`, `Missed`, `Spam`, `Recorded`) with clean direction icons, duration, timestamps, `REC` badges, and quick callback.
-- **Warning confirmation dialogs** before **Block** or **Spam** to prevent accidental touches.
-- **Undo snackbar** right after blocking or marking spam.
-- **Persistent reverse actions** (`Unblock` / `Not Spam`) inside the expanded action strip so any entry can be reversed later.
-- Full-width equal-weight 4-column action strip (`Recording`, `Block`/`Unblock`, `Spam`/`Not Spam`, `Delete`).
-- Tap any contact photo to open their Contact Card (or save an unsaved number directly).
-
-### Contacts & 9:16 Full-Screen Photo Cropper (`ContactsScreen.kt`, `ContactCardSheet.kt`, `PhotoCropDialog.kt`)
-- **Merged multi-number contacts**: Contacts with 2+ phone numbers appear under one name (with a `+N` badge); all numbers are shown inside the Contact Card with individual Call & Message actions.
-- **Multi-Google-account filtering**: Dynamic account filter dropdown (`All`, `Phone`, `SIM`, plus each Google account separately) without cluttering individual contact rows with Gmail/account badges.
-- **Contact Card editing**: Tapping a contact row or photo opens their Contact Card. Deleting a contact lives strictly inside the Contact Card with a confirmation warning dialog.
-- **In-app 9:16 portrait cropper**: Selecting a contact photo opens a full-screen 9:16 rectangle cropper with rule-of-thirds guides, pinch-to-zoom, slider zoom, and pan so what you frame matches the full-screen incoming caller ID display.
-- **Image optimization engine** (`ImageOptimizationEngine.kt`): Compresses synced and cropped photos proportionally (EXIF orientation normalization, `1080px` long edge cap, adaptive WebP lossy on API 30+ / JPEG fallback targeting `~180 KB`) inside a silent backend LRU cache (capped at 300 photos).
-
-### Smart T9 Dialer (`DialerScreen.kt`, `T9Matcher.kt`)
-- Clean keypad with **no top search bar** and contacts hidden until you start typing.
-- Typed digits displayed **hyphen-free** directly above the keypad numbers.
-- Instant T9 name and multi-number matching (`+91` / `0` / last-10-digit aware) appearing cleanly above the typed number.
-
-### Indian-Language Caller Name Announcements (`AnnouncementLanguage.kt`, `CallerAnnouncer.kt`)
-- Spoken incoming caller announcements via Android `TextToSpeech` with audio ducking and automatic stop on answer/decline/end.
-- Supports **English (India)** plus **10 Indian languages**: Hindi, Bengali, Telugu, Marathi, Tamil, Gujarati, Kannada, Malayalam, Punjabi, and Odia.
-- Runs cleanly in the background during incoming calls with no visual announcement banner blocking the caller photo.
-
-### Navigation & Settings (`BottomNavBar.kt`, `SettingsSheet.kt`)
-- Clean 4-tab bottom navigation bar: **Recents • Contacts • Dialer • Settings** (no top-right Settings gear clutter on individual screens).
-- **Neat collapsible accordion Settings**: All options stay hidden inside expandable sections (**Caller Name Announcement** with nested **Language** list, **Theme**, **Incoming Call Layout**, **Glassmorphic Blur**, **Calling & Spam**, and **Device Sync & Setup**).
-- **4 adaptive themes**: Light, Dark OLED, Gradient / Aurora, and Minimalist Material You (persisted with DataStore).
-- **Onboarding gate** (`OnboardingScreen.kt`): Welcome screen → runtime permissions → mandatory Default Dialer (`ROLE_DIALER`) prompt before entering the main app.
+| Feature | What You Get |
+| --- | --- |
+| **9:16 Full-Screen Caller ID** | Crisp, unblurred portrait incoming calls with a built-in **9:16 rectangle cropper** (rule-of-thirds guides, pinch zoom & pan) and automatic WebP/JPEG size optimization. |
+| **Glassmorphic Bottom Tray** | Real 50% opacity frosted blur **strictly confined to the bottom control tray** (`RenderEffect` on Android 12+), keeping the caller photo sharp. |
+| **4 Working Call Layouts** | Side-by-Side Circular (pulsing Accept ring), bidirectional Horizontal Swipe Slider, Vertical Swipe Up/Down, and Floating Pills — built with stationary gesture zones. |
+| **Ongoing Call Notification** | Pressing Home during a call keeps it visible in the notification panel (foreground `phoneCall` service) with a live chronometer timer and **Speaker**, **Mute**, and **End** buttons. |
+| **Enlarged In-Call Controls** | Easy-to-tap `64dp` circular buttons (Mute, Keypad/DTMF, Speaker, Hold, Add Call, circular Record, Video, Block) + prominent End Call pill. |
+| **Reversible Spam & Block** | Warning confirmation dialogs prevent accidental touches, an **Undo** snackbar reverses immediately, and **Unblock** / **Not Spam** stay available anytime in Call History. |
+| **Smart T9 Dialer** | Zero top search bar clutter, contacts stay hidden until you dial, and hyphen-free numbers (`+91` / `0` / last-10-digit matching) sit cleanly above the keypad. |
+| **Merged Multi-Number Contacts** | Multiple numbers for the same contact merge under one name (`+N` badge, full list inside Contact Card). Dynamic account filter supports multiple Google accounts separately. |
+| **11 Indian TTS Languages** | Spoken incoming caller name announcements in **English (India)** + Hindi, Bengali, Telugu, Marathi, Tamil, Gujarati, Kannada, Malayalam, Punjabi, and Odia — with no banner clutter on the call screen. |
+| **4 Adaptive Themes** | **Light**, **Dark OLED**, **Gradient / Aurora**, and **Minimalist Material You**, persisted with DataStore. |
 
 ---
 
 ## Architecture
 
-| Layer | Key Files |
-|---|---|
-| **UI (Compose + Material 3)** | `MainActivity.kt`, `CallActivity.kt`, `DialerScreen.kt`, `ContactsScreen.kt`, `RecentsScreen.kt`, `ContactCardSheet.kt`, `PhotoCropDialog.kt`, `SettingsSheet.kt`, `CallScreen.kt`, `OnboardingScreen.kt` |
-| **ViewModel & State** | `DialerViewModel.kt` (`StateFlow` + `combine` over Room, DataStore, and `T9Matcher`) |
-| **Local Storage** | `SmartDialDatabase.kt` (Room v5), `Entities.kt`, `Daos.kt`, `UserPreferencesRepository.kt` (DataStore) |
-| **Media & Optimization** | `ImageOptimizationEngine.kt`, `ContactPhotoCacheManager.kt` (silent 300-photo backend LRU cache) |
-| **Telephony & Notifications** | `SmartDialInCallService.kt`, `SmartDialScreeningService.kt`, `CallManager.kt`, `CallNotificationManager.kt`, `CallNotificationActionReceiver.kt`, `CallerAnnouncer.kt`, `DeviceTelephonySync.kt` |
-| **Search & Formatting** | `T9Matcher.kt`, `Formatters.kt` (hyphen-free number display & matching) |
+```mermaid
+flowchart LR
+    UI["Jetpack Compose UI (Material 3)"] --> VM["DialerViewModel (StateFlow)"]
+    VM --> Repo["DialerRepository"]
+    VM --> Prefs["UserPreferencesRepository (DataStore)"]
+    VM --> T9["T9Matcher"]
+    VM --> CallMgr["CallManager"]
+    Repo --> Room["SmartDialDatabase (Room v5)"]
+    Repo --> Sync["DeviceTelephonySync"]
+    CallMgr --> Telecom["SmartDialInCallService"]
+    CallMgr --> Notif["CallNotificationManager"]
+    CallMgr --> TTS["CallerAnnouncer (TTS)"]
+    CallMgr --> Rec["CallRecorderManager"]
+    Photos["ImageOptimizationEngine"] --> Cache["ContactPhotoCacheManager (LRU)"]
+```
+
+| Layer | Key Components |
+| --- | --- |
+| **UI** | `MainActivity.kt`, `CallActivity.kt`, `RecentsScreen.kt`, `ContactsScreen.kt`, `DialerScreen.kt`, `ContactCardSheet.kt`, `PhotoCropDialog.kt`, `CallScreen.kt`, `SettingsSheet.kt`, `OnboardingScreen.kt` |
+| **Navigation** | Clean 4-tab bottom bar: **Recents &bull; Contacts &bull; Dialer &bull; Settings** |
+| **Data & Cache** | `SmartDialDatabase.kt` (Room v5), `Entities.kt`, `Daos.kt`, `UserPreferencesRepository.kt`, `ImageOptimizationEngine.kt`, `ContactPhotoCacheManager.kt` |
+| **Telephony** | `SmartDialInCallService.kt`, `SmartDialScreeningService.kt`, `CallManager.kt`, `CallNotificationManager.kt`, `CallNotificationActionReceiver.kt`, `CallerAnnouncer.kt` |
 
 ---
 
-## Build & Test
+## Quick Start
 
+### Install Release APK
+1. Download **[SmartDial-v1.5.3-release.apk](https://github.com/sakhanamit/SmartDial/releases/download/SmartDial-v1.5.3/SmartDial-v1.5.3-release.apk)** (`6.9 MB`, `versionCode = 9`, Android 8.0+).
+2. Open the APK on your Android device and allow installation if prompted.
+3. Complete the onboarding screen: grant permissions and set **SmartDial** as your default phone app.
+
+### Build from Source
 Requires **JDK 17+** and **Android SDK 35** (`compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`).
 
 ```bash
-# Run unit tests + build debug APK
+git clone https://github.com/sakhanamit/SmartDial.git
+cd SmartDial
+
+# Run unit tests and build debug APK
 ./gradlew testDebugUnitTest assembleDebug --no-daemon
 
 # Build signed release APK (requires local keystore.properties + *.jks — gitignored)
 ./gradlew testDebugUnitTest assembleRelease --no-daemon
 ```
 
-**Verified test suite (`v1.5.3`):** **28/28 unit tests passed**
-- `CallerAnnouncementTest` (3/3)
-- `FormattersTest` (4/4)
-- `ImageOptimizationEngineTest` (7/7 — aspect ratio, non-upscaling, sampling, savings, 9:16 crop guide & clamped bounds)
-- `SmartPhotoMatcherTest` (6/6)
-- `T9MatcherTest` (8/8 — including hyphen-free, `+91`/`0`, and merged additional numbers)
+**Verified Test Suite (`v1.5.3`):** **28 / 28 unit tests passing**
+- `CallerAnnouncementTest` (`3/3`) — Indian-language normal & spam announcement formatting
+- `FormattersTest` (`4/4`) — hyphen-free number formatting & durations
+- `ImageOptimizationEngineTest` (`7/7`) — proportional scaling, non-upscaling, sampling, savings, and 9:16 crop geometry
+- `SmartPhotoMatcherTest` (`6/6`) — contact matching, account classification, and LRU cache trimming
+- `T9MatcherTest` (`8/8`) — name prefixes, initials, `+91`/`0`, hyphen-free & merged additional numbers
 
-> Note: Private signing files (`smartdial-release.jks`, `keystore.properties`) and `local.properties` are excluded from git via `.gitignore`.
+---
+
+## Privacy & Security
+
+- **100% local storage:** Contacts, call logs, spam lists, and preferences stay on your device (Room + DataStore).
+- **Zero ads or telemetry SDKs.**
+- **Hardened release builds:** R8 minification & resource shrinking enabled; signing keys strictly excluded via `.gitignore`.
+- See [SECURITY.md](SECURITY.md) for responsible disclosure guidelines.
+
+## Contributing & License
+
+Contributions are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.  
+Released under the **[MIT License](LICENSE)** &copy; 2026 Amit Kumar (`sakhanamit`).

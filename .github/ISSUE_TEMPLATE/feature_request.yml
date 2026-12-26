@@ -1,0 +1,21 @@
+name: Feature Request
+description: Suggest a new feature or UI improvement for SmartDial
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Describe the feature or improvement you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Why is this useful?
+      description: Explain how this improves everyday calling, contacts, or spam protection.
+  - type: textarea
+    id: details
+    attributes:
+      label: Mockups or Additional Details (Optional)

@@ -6,7 +6,8 @@ All notable changes across SmartDial Android builds (`com.smartdial.app`).
 
 ## v1.5.3 — Block/Spam Safety & Cleaner Headers (`versionCode = 9`)
 *December 24, 2026*
-- **APK:** [SmartDial-v1.5.3-release.apk (6.9 MB)](https://drive.google.com/file/d/1IsSiQrY95UnyGGPUGckKGzWo4SYVuGoP/view?usp=drivesdk)
+- **APK:** [SmartDial-v1.5.3-release.apk (6.9 MB)](https://github.com/sakhanamit/SmartDial/releases/download/SmartDial-v1.5.3/SmartDial-v1.5.3-release.apk)
+- **Release Page:** [SmartDial-v1.5.3](https://github.com/sakhanamit/SmartDial/releases/tag/SmartDial-v1.5.3)
 - **Reverse Block & Spam in Call History:**
   - Blocked call log entries now display **Unblock** (removes from spam list, clears contact blocked status, and restores direction to `INCOMING` or `MISSED`).
   - Spam-marked entries now display **Not Spam** (clears spam flag and removes from spam list unless still blocked).
