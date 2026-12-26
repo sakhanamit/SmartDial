@@ -77,7 +77,7 @@ flowchart LR
 ## Quick Start
 
 ### Install Release APK
-1. Download **[SmartDial-v1.5.9-release.apk](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk)** (`6.85 MB`, `versionCode = 10`, Android 8.0+, SHA-256: `05BE6DBEF4D6F0B29254814436A3BD51F47943C86BF505CBF455F0CFF4459711`).
+1. Download **[SmartDial-v1.5.9-release.apk](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk)** (`6.86 MB`, `versionCode = 10`, Android 8.0+, SHA-256: `C3CB1A1DDF91FEF0F592E5C948AAD97DD702B1A3E064566C9AB57678425FFC5D`).
 2. Open the APK on your Android device and allow installation if prompted.
 3. Complete the onboarding screen: grant permissions and set **SmartDial** as your default phone app.
 
