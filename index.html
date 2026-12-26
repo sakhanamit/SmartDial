@@ -938,8 +938,50 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 20px;
-      padding: 1rem;
+      padding: 0.75rem;
       position: relative;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .frame-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--brand);
+    }
+
+    .frame-shot {
+      display: block;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #061218;
+      margin-bottom: 0.7rem;
+      aspect-ratio: 9 / 16;
+    }
+
+    .frame-shot img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .storyboard-overview {
+      margin-top: 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 0.75rem;
+      overflow: hidden;
+    }
+
+    .storyboard-overview img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 14px;
+      border: 1px solid var(--border);
     }
 
     .frame-num {
@@ -1476,31 +1518,52 @@
       </div>
       <div class="storyboard">
         <div class="frame-card">
+          <a class="frame-shot" href="SmartDial-HD-Screens/01_incoming_call_hd.png" target="_blank" rel="noopener">
+            <img src="SmartDial-HD-Screens/01_incoming_call_hd.png" alt="Frame 1: Incoming call screen with sharp 9:16 portrait and 50% blur bottom tray" loading="lazy">
+          </a>
           <span class="frame-num">F1</span>
           <h3>Incoming</h3>
           <p>Sharp 9:16 portrait, HD badge, pulsing Accept ring &amp; 50% tray blur.</p>
         </div>
         <div class="frame-card">
+          <a class="frame-shot" href="SmartDial-HD-Screens/02_answer_gesture_hd.png" target="_blank" rel="noopener">
+            <img src="SmartDial-HD-Screens/02_answer_gesture_hd.png" alt="Frame 2: Answer gesture with upward ripple trail" loading="lazy">
+          </a>
           <span class="frame-num">F2</span>
           <h3>Answering</h3>
           <p>Upward ripple trail and tactile button scale respond immediately.</p>
         </div>
         <div class="frame-card">
+          <a class="frame-shot" href="SmartDial-HD-Screens/03_transition_shrink_hd.png" target="_blank" rel="noopener">
+            <img src="SmartDial-HD-Screens/03_transition_shrink_hd.png" alt="Frame 3: Portrait shrinking into circular avatar during transition" loading="lazy">
+          </a>
           <span class="frame-num">F3</span>
           <h3>Morphing</h3>
           <p>Full-screen portrait shrinks into a circular avatar as backdrop softens.</p>
         </div>
         <div class="frame-card">
+          <a class="frame-shot" href="SmartDial-HD-Screens/04_connecting_hd.png" target="_blank" rel="noopener">
+            <img src="SmartDial-HD-Screens/04_connecting_hd.png" alt="Frame 4: Connecting state with active 4x2 control tray sliding in" loading="lazy">
+          </a>
           <span class="frame-num">F4</span>
           <h3>Connecting</h3>
           <p>Status shifts to Connecting while the active 4&times;2 control tray glides in.</p>
         </div>
         <div class="frame-card">
+          <a class="frame-shot" href="SmartDial-HD-Screens/05_call_connected_hd.png" target="_blank" rel="noopener">
+            <img src="SmartDial-HD-Screens/05_call_connected_hd.png" alt="Frame 5: Connected call screen with emerald ring, live timer, and circular controls" loading="lazy">
+          </a>
           <span class="frame-num">F5</span>
           <h3>Connected</h3>
           <p>Emerald ring locks, live timer starts, and circular Record sits ready.</p>
         </div>
       </div>
+
+      <figure class="storyboard-overview">
+        <a href="SmartDial-HD-Screens/SmartDial_Storyboard_HD.png" target="_blank" rel="noopener">
+          <img src="SmartDial-HD-Screens/SmartDial_Storyboard_HD.png" alt="SmartDial HD 5-frame call connection storyboard overview" loading="lazy">
+        </a>
+      </figure>
     </section>
 
     <!-- Asymmetric Bento Feature Grid -->
