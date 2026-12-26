@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sakhanamit/SmartDial/releases/tag/SmartDial-v1.5.8">
-    <img src="https://img.shields.io/badge/release-v1.5.8-0f766e?style=for-the-badge&logo=android&logoColor=white" alt="Latest Release v1.5.8" />
+  <a href="https://github.com/sakhanamit/SmartDial/releases">
+    <img src="https://img.shields.io/badge/release-v1.5.9-0f766e?style=for-the-badge&logo=android&logoColor=white" alt="Latest Release v1.5.9" />
   </a>
   <a href="https://sakhanamit.github.io/SmartDial/">
     <img src="https://img.shields.io/badge/website-live-14b8a6?style=for-the-badge&logo=githubpages&logoColor=white" alt="Live Website" />
@@ -19,7 +19,7 @@
 
 <p align="center">
   <strong>A modern, fast, privacy-first Android phone dialer</strong> built with Kotlin, Jetpack Compose, Material 3, Room, DataStore, and Android Telecom.<br />
-  <a href="https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.8-release.apk"><strong>Download APK (v1.5.8)</strong></a>
+  <a href="https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk"><strong>Download APK (v1.5.9)</strong></a>
   &bull;
   <a href="https://sakhanamit.github.io/SmartDial/"><strong>Live Website</strong></a>
   &bull;
@@ -77,7 +77,7 @@ flowchart LR
 ## Quick Start
 
 ### Install Release APK
-1. Download **[SmartDial-v1.5.8-release.apk](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.8-release.apk)** (`6.9 MB`, Android 8.0+, SHA-256: `BE470E6A57A0DA20949B91CFBBB7A1BE297DA98AD2EA272AC149BC25A7678077`).
+1. Download **[SmartDial-v1.5.9-release.apk](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk)** (`6.85 MB`, `versionCode = 10`, Android 8.0+, SHA-256: `05BE6DBEF4D6F0B29254814436A3BD51F47943C86BF505CBF455F0CFF4459711`).
 2. Open the APK on your Android device and allow installation if prompted.
 3. Complete the onboarding screen: grant permissions and set **SmartDial** as your default phone app.
 
@@ -95,11 +95,12 @@ cd SmartDial
 ./gradlew testDebugUnitTest assembleRelease --no-daemon
 ```
 
-**Verified Test Suite (`v1.5.3`):** **28 / 28 unit tests passing**
+**Verified Test Suite (`v1.5.9`):** **33 / 33 unit tests passing**
 - `CallerAnnouncementTest` (`3/3`) — Indian-language normal & spam announcement formatting
 - `FormattersTest` (`4/4`) — hyphen-free number formatting & durations
 - `ImageOptimizationEngineTest` (`7/7`) — proportional scaling, non-upscaling, sampling, savings, and 9:16 crop geometry
 - `SmartPhotoMatcherTest` (`6/6`) — contact matching, account classification, and LRU cache trimming
+- `SpamBlocklistFeedTest` (`5/5`) — self-hosted `spam_list.json` parsing, `+91`/`0` prefix matching, override preservation, and malformed JSON handling
 - `T9MatcherTest` (`8/8`) — name prefixes, initials, `+91`/`0`, hyphen-free & merged additional numbers
 
 ---

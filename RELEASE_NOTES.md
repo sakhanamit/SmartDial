@@ -4,6 +4,22 @@ All notable changes across SmartDial Android builds (`com.smartdial.app`).
 
 ---
 
+## v1.5.9 — Self-Hosted Spam Feed, Auto-Block Fix & Security Hardening (`versionCode = 10`)
+*December 26, 2026*
+- **APK:** [SmartDial-v1.5.9-release.apk (6.85 MB)](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk) (`7,182,831` bytes)
+- **SHA-256:** `05BE6DBEF4D6F0B29254814436A3BD51F47943C86BF505CBF455F0CFF4459711`
+- **Self-Hosted Open Blocklist Feed (`spam_list.json`):**
+  - Daily Wi-Fi `WorkManager` sync (`SpamBlocklistSyncWorker`) downloads the static public feed from GitHub (`ETag` / `304 Not Modified`, 2 MB cap) and matches 100% locally on-device.
+  - Added `source` column (`USER`, `REMOTE_FEED`, `USER_ALLOWED`) via Room `MIGRATION_5_6` so contacts and call logs are preserved.
+- **Fixed Auto-Blocking Bug on Restart:**
+  - `DeviceTelephonySync` now maps `CallLog.Calls.REJECTED_TYPE` (normal declined calls) to `MISSED` instead of `BLOCKED`.
+  - Unblocking or marking **Not Spam** clears all matching formatting variants (`+91`, `0`, hyphens) and persists a `USER_ALLOWED` override honored across restarts, feed syncs, and incoming call screening.
+- **Security Hardening:**
+  - Disabled app backups (`android:allowBackup="false"`), enforced HTTPS-only (`network_security_config.xml`, `usesCleartextTraffic="false"`), pinned `raw.githubusercontent.com` with redirects disabled for the spam feed worker, added R8 keep rule for `SpamBlocklistSyncWorker`, and capped `tel:` intent length to 32 characters.
+- **Verification:** `33/33` unit tests passed; R8-shrunk release build succeeded (`assembleRelease`, skipping `lintVitalAnalyzeRelease` due to JDK 25 lint bug). Built with debug fallback signing key (`keystore.properties` not present locally).
+
+---
+
 ## v1.5.8 — Latest Signed Release APK
 *December 26, 2026*
 - **APK:** [SmartDial-v1.5.8-release.apk (6.9 MB)](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.8-release.apk) (`7,198,767` bytes)
