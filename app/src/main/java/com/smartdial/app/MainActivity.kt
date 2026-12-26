@@ -93,7 +93,9 @@ class MainActivity : ComponentActivity() {
     private fun handleDialIntent(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme == "tel") {
-            val number = data.schemeSpecificPart.orEmpty().filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+            val number = data.schemeSpecificPart.orEmpty()
+                .filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+                .take(32)
             if (number.isNotEmpty()) {
                 viewModel.setDialQuery(number)
             }

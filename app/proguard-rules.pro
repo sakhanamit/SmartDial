@@ -8,6 +8,7 @@
 -keep class com.smartdial.app.telecom.SmartDialInCallService { *; }
 -keep class com.smartdial.app.telecom.SmartDialScreeningService { *; }
 -keep class com.smartdial.app.data.photos.ContactPhotoSyncWorker { *; }
+-keep class com.smartdial.app.data.spam.SpamBlocklistSyncWorker { *; }
 -keep class * extends androidx.work.CoroutineWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }

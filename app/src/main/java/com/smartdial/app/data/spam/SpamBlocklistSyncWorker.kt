@@ -132,11 +132,19 @@ class SpamBlocklistSyncWorker(
     }
 
     private fun fetchFeed(feedUrl: String, etag: String?): FetchResult {
-        val connection = (URL(feedUrl).openConnection() as HttpURLConnection).apply {
+        val url = URL(feedUrl)
+        // Enforce HTTPS and pinned GitHub raw host to prevent downgrade or open-redirect attacks
+        if (!url.protocol.equals("https", ignoreCase = true) ||
+            !url.host.equals("raw.githubusercontent.com", ignoreCase = true)
+        ) {
+            return FetchResult.Error(-1)
+        }
+        val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
             readTimeout = 10_000
             useCaches = false
+            instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             if (!etag.isNullOrBlank()) {
                 setRequestProperty("If-None-Match", etag)
