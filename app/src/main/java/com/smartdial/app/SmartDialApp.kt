@@ -7,6 +7,8 @@ import com.smartdial.app.data.photos.ContactPhotoSyncWorker
 import com.smartdial.app.data.photos.GooglePhotosRepository
 import com.smartdial.app.data.preferences.UserPreferencesRepository
 import com.smartdial.app.data.repository.DialerRepository
+import com.smartdial.app.data.spam.SpamBlocklistCache
+import com.smartdial.app.data.spam.SpamBlocklistSyncWorker
 import com.smartdial.app.telecom.CallManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +38,9 @@ class SmartDialApp : Application() {
     override fun onCreate() {
         super.onCreate()
         database = SmartDialDatabase.getInstance(this)
-        repository = DialerRepository(database)
+        repository = DialerRepository(database) { number ->
+            SpamBlocklistCache.matchPrefix(this, number)
+        }
         preferencesRepository = UserPreferencesRepository(this)
         photoCacheManager = ContactPhotoCacheManager(this)
         googlePhotosRepository = GooglePhotosRepository(this, database, repository, photoCacheManager)
@@ -49,6 +53,7 @@ class SmartDialApp : Application() {
             if (prefs.googlePhotosAutoSync) {
                 ContactPhotoSyncWorker.schedulePeriodic(this@SmartDialApp, prefs.googlePhotosWifiOnly)
             }
+            SpamBlocklistSyncWorker.schedulePeriodic(this@SmartDialApp, wifiOnly = true)
         }
     }
 }

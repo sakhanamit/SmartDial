@@ -116,11 +116,17 @@ interface CallLogDao {
 
 @Dao
 interface SpamDao {
-    @Query("SELECT * FROM spam_list ORDER BY flaggedAtMillis DESC")
+    @Query("SELECT * FROM spam_list WHERE source != 'USER_ALLOWED' ORDER BY flaggedAtMillis DESC")
     fun observeAll(): Flow<List<SpamEntryEntity>>
 
     @Query("SELECT * FROM spam_list WHERE normalizedNumber = :normalized LIMIT 1")
     suspend fun findByNormalized(normalized: String): SpamEntryEntity?
+
+    @Query("SELECT * FROM spam_list WHERE source = 'REMOTE_FEED'")
+    suspend fun getRemoteFeedEntries(): List<SpamEntryEntity>
+
+    @Query("SELECT * FROM spam_list WHERE source = 'USER_ALLOWED'")
+    suspend fun getAllowedEntries(): List<SpamEntryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: SpamEntryEntity): Long
@@ -131,7 +137,7 @@ interface SpamDao {
     @Query("DELETE FROM spam_list WHERE normalizedNumber = :normalized")
     suspend fun remove(normalized: String)
 
-    @Query("SELECT COUNT(*) FROM spam_list")
+    @Query("SELECT COUNT(*) FROM spam_list WHERE source != 'USER_ALLOWED'")
     suspend fun count(): Int
 }
 

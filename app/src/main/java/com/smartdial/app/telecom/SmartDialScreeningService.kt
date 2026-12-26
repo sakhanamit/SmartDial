@@ -5,6 +5,7 @@ import android.telecom.Call
 import android.telecom.CallScreeningService
 import com.smartdial.app.data.local.SmartDialDatabase
 import com.smartdial.app.data.repository.DialerRepository
+import com.smartdial.app.data.spam.SpamBlocklistCache
 import com.smartdial.app.domain.model.CallDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +29,9 @@ class SmartDialScreeningService : CallScreeningService() {
         }
 
         val number = callDetails.handle?.schemeSpecificPart.orEmpty()
-        val repository = DialerRepository(SmartDialDatabase.getInstance(applicationContext))
+        val repository = DialerRepository(SmartDialDatabase.getInstance(applicationContext)) { num ->
+            SpamBlocklistCache.matchPrefix(applicationContext, num)
+        }
 
         scope.launch {
             val spamInfo = repository.lookupSpam(number)

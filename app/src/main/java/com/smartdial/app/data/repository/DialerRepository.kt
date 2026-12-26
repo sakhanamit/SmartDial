@@ -5,6 +5,9 @@ import com.smartdial.app.data.local.CallRecordingEntity
 import com.smartdial.app.data.local.ContactEntity
 import com.smartdial.app.data.local.SmartDialDatabase
 import com.smartdial.app.data.local.SpamEntryEntity
+import com.smartdial.app.data.spam.SpamBlocklistFeed
+import com.smartdial.app.data.spam.SpamFeedEntry
+import com.smartdial.app.data.spam.SpamFeedPrefix
 import com.smartdial.app.domain.model.CallDirection
 import com.smartdial.app.domain.model.CallEntry
 import com.smartdial.app.domain.model.CallRecording
@@ -14,7 +17,10 @@ import com.smartdial.app.domain.t9.T9Matcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class DialerRepository(private val database: SmartDialDatabase) {
+class DialerRepository(
+    private val database: SmartDialDatabase,
+    private val feedPrefixMatcher: ((String) -> SpamFeedPrefix?)? = null
+) {
 
     val contacts: Flow<List<Contact>> = database.contactDao().observeAll().map { list ->
         list.map { it.toDomain() }
@@ -107,7 +113,8 @@ class DialerRepository(private val database: SmartDialDatabase) {
                 existing.copy(
                     isBlocked = true,
                     reason = reason,
-                    flaggedAtMillis = System.currentTimeMillis()
+                    flaggedAtMillis = System.currentTimeMillis(),
+                    source = SpamBlocklistFeed.SOURCE_USER
                 )
             )
         } else {
@@ -118,7 +125,8 @@ class DialerRepository(private val database: SmartDialDatabase) {
                     reason = reason,
                     isBlocked = true,
                     reportCount = 1,
-                    flaggedAtMillis = System.currentTimeMillis()
+                    flaggedAtMillis = System.currentTimeMillis(),
+                    source = SpamBlocklistFeed.SOURCE_USER
                 )
             )
         }
@@ -140,7 +148,8 @@ class DialerRepository(private val database: SmartDialDatabase) {
                 existing.copy(
                     reportCount = existing.reportCount + 1,
                     reason = reason,
-                    flaggedAtMillis = System.currentTimeMillis()
+                    flaggedAtMillis = System.currentTimeMillis(),
+                    source = SpamBlocklistFeed.SOURCE_USER
                 )
             )
         } else {
@@ -151,7 +160,8 @@ class DialerRepository(private val database: SmartDialDatabase) {
                     reason = reason,
                     isBlocked = false,
                     reportCount = 1,
-                    flaggedAtMillis = System.currentTimeMillis()
+                    flaggedAtMillis = System.currentTimeMillis(),
+                    source = SpamBlocklistFeed.SOURCE_USER
                 )
             )
         }
@@ -166,26 +176,161 @@ class DialerRepository(private val database: SmartDialDatabase) {
 
     suspend fun unblockNumber(phoneNumber: String) {
         val normalized = normalizeNumber(phoneNumber)
-        database.spamDao().remove(normalized)
+        val targetKey = canonicalKey(normalized)
+        val existing = database.spamDao().findByNormalized(normalized)
+        if (existing != null) {
+            // Preserve user allow-override so future remote feed syncs never re-block it.
+            database.spamDao().update(
+                existing.copy(
+                    isBlocked = false,
+                    source = SpamBlocklistFeed.SOURCE_USER_ALLOWED,
+                    flaggedAtMillis = System.currentTimeMillis()
+                )
+            )
+        } else {
+            database.spamDao().upsert(
+                SpamEntryEntity(
+                    phoneNumber = phoneNumber,
+                    normalizedNumber = normalized,
+                    reason = "Allowed by user",
+                    isBlocked = false,
+                    reportCount = 0,
+                    flaggedAtMillis = System.currentTimeMillis(),
+                    source = SpamBlocklistFeed.SOURCE_USER_ALLOWED
+                )
+            )
+        }
+        // Clear matching contacts and call log rows across all formatting variants (+91 / 0 / hyphens)
         database.contactDao().setBlockedByNumber(phoneNumber, false)
         database.callLogDao().clearSpamAndBlock(phoneNumber)
+        if (targetKey.isNotEmpty()) {
+            database.contactDao().getAll()
+                .filter { canonicalKey(normalizeNumber(it.phoneNumber)) == targetKey }
+                .forEach { database.contactDao().setBlockedByNumber(it.phoneNumber, false) }
+            database.callLogDao().getAll()
+                .filter { (it.isBlocked || it.isSpam) && canonicalKey(normalizeNumber(it.phoneNumber)) == targetKey }
+                .map { it.phoneNumber }
+                .distinct()
+                .forEach { database.callLogDao().clearSpamAndBlock(it) }
+        }
     }
 
     suspend fun unmarkSpam(phoneNumber: String) {
         val normalized = normalizeNumber(phoneNumber)
+        val targetKey = canonicalKey(normalized)
         val existing = database.spamDao().findByNormalized(normalized)
         if (existing != null && existing.isBlocked) {
             database.callLogDao().clearSpamKeepBlocked(phoneNumber)
-        } else {
-            database.spamDao().remove(normalized)
+        } else if (existing != null) {
+            database.spamDao().update(
+                existing.copy(
+                    isBlocked = false,
+                    source = SpamBlocklistFeed.SOURCE_USER_ALLOWED,
+                    flaggedAtMillis = System.currentTimeMillis()
+                )
+            )
             database.callLogDao().clearSpamAndBlock(phoneNumber)
+        } else {
+            database.spamDao().upsert(
+                SpamEntryEntity(
+                    phoneNumber = phoneNumber,
+                    normalizedNumber = normalized,
+                    reason = "Allowed by user",
+                    isBlocked = false,
+                    reportCount = 0,
+                    flaggedAtMillis = System.currentTimeMillis(),
+                    source = SpamBlocklistFeed.SOURCE_USER_ALLOWED
+                )
+            )
+            database.callLogDao().clearSpamAndBlock(phoneNumber)
+        }
+        if (targetKey.isNotEmpty() && existing?.isBlocked != true) {
+            database.callLogDao().getAll()
+                .filter { it.isSpam && canonicalKey(normalizeNumber(it.phoneNumber)) == targetKey }
+                .map { it.phoneNumber }
+                .distinct()
+                .forEach { database.callLogDao().clearSpamAndBlock(it) }
+        }
+    }
+
+    /**
+     * Merges entries from the self-hosted `spam_list.json` feed into Room.
+     * Never overwrites manual user entries (`USER`) or overrides (`USER_ALLOWED`).
+     */
+    suspend fun syncRemoteBlocklist(entries: List<SpamFeedEntry>) {
+        val now = System.currentTimeMillis()
+        val incomingKeys = entries.map { it.normalizedNumber }.toSet()
+
+        // Remove stale entries previously added by the remote feed
+        val existingFeedRows = database.spamDao().getRemoteFeedEntries()
+        existingFeedRows.forEach { row ->
+            if (row.normalizedNumber !in incomingKeys) {
+                database.spamDao().remove(row.normalizedNumber)
+            }
+        }
+
+        // Insert or update feed entries without touching USER or USER_ALLOWED rows
+        entries.forEach { entry ->
+            val existing = database.spamDao().findByNormalized(entry.normalizedNumber)
+            if (!SpamBlocklistFeed.canOverwriteSource(existing?.source)) {
+                return@forEach
+            }
+            if (existing != null) {
+                database.spamDao().update(
+                    existing.copy(
+                        phoneNumber = entry.number,
+                        reason = entry.reason,
+                        isBlocked = entry.block,
+                        flaggedAtMillis = now,
+                        source = SpamBlocklistFeed.SOURCE_REMOTE_FEED
+                    )
+                )
+            } else {
+                database.spamDao().upsert(
+                    SpamEntryEntity(
+                        phoneNumber = entry.number,
+                        normalizedNumber = entry.normalizedNumber,
+                        reason = entry.reason,
+                        isBlocked = entry.block,
+                        reportCount = 1,
+                        flaggedAtMillis = now,
+                        source = SpamBlocklistFeed.SOURCE_REMOTE_FEED
+                    )
+                )
+            }
         }
     }
 
     suspend fun lookupSpam(phoneNumber: String): SpamInfo? {
         val normalized = normalizeNumber(phoneNumber)
+        val targetKey = canonicalKey(normalized)
         val entity = database.spamDao().findByNormalized(normalized)
-        if (entity != null) return entity.toDomain()
+        if (entity != null) {
+            if (entity.source == SpamBlocklistFeed.SOURCE_USER_ALLOWED) {
+                return null
+            }
+            return entity.toDomain()
+        }
+
+        // Respect USER_ALLOWED overrides across formatting variants (+91 / 0 / hyphens)
+        if (targetKey.isNotEmpty() &&
+            database.spamDao().getAllowedEntries().any { canonicalKey(it.normalizedNumber) == targetKey }
+        ) {
+            return null
+        }
+
+        // Match cached prefix rules from the self-hosted spam_list.json feed
+        val prefixMatch = feedPrefixMatcher?.invoke(phoneNumber)
+        if (prefixMatch != null) {
+            return SpamInfo(
+                phoneNumber = phoneNumber,
+                normalizedNumber = normalized,
+                reason = prefixMatch.reason,
+                isBlocked = prefixMatch.block,
+                reportCount = 1,
+                flaggedAtMillis = System.currentTimeMillis()
+            )
+        }
 
         // Heuristic fallback for known high-volume toll-free / spam pool prefixes
         if (normalized.endsWith("7791") || normalized.contains("5550199")) {
@@ -283,6 +428,9 @@ class DialerRepository(private val database: SmartDialDatabase) {
 
     companion object {
         fun normalizeNumber(phone: String): String = T9Matcher.numericDigitsOnly(phone)
+
+        fun canonicalKey(digits: String): String =
+            if (digits.length > 10) digits.takeLast(10) else digits
     }
 }
 

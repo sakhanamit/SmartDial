@@ -479,6 +479,12 @@ object DeviceTelephonySync {
             }
         }
 
+        // Respect explicit Unblock / Not Spam overrides so restarting never re-blocks them
+        val allowedKeys = database.spamDao().getAllowedEntries()
+            .map { canonicalNumberKey(it.normalizedNumber) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
         val toInsert = mutableListOf<CallLogEntity>()
         val projection = arrayOf(
             CallLog.Calls.CACHED_NAME,
@@ -514,11 +520,16 @@ object DeviceTelephonySync {
                     val matchedContact = contactsByKey[key]
                     val cachedName = cursor.getString(nameCol)?.takeIf { it.isNotBlank() }
                         ?: matchedContact?.name
+                    val isUserAllowed = key.isNotEmpty() && key in allowedKeys
                     val direction = when (cursor.getInt(typeCol)) {
                         CallLog.Calls.INCOMING_TYPE -> CallDirection.INCOMING
                         CallLog.Calls.OUTGOING_TYPE -> CallDirection.OUTGOING
                         CallLog.Calls.MISSED_TYPE -> CallDirection.MISSED
-                        CallLog.Calls.BLOCKED_TYPE, CallLog.Calls.REJECTED_TYPE -> CallDirection.BLOCKED
+                        // Declining/rejecting a call is NOT blocking the contact
+                        CallLog.Calls.REJECTED_TYPE -> CallDirection.MISSED
+                        CallLog.Calls.BLOCKED_TYPE -> {
+                            if (isUserAllowed) CallDirection.MISSED else CallDirection.BLOCKED
+                        }
                         else -> CallDirection.INCOMING
                     }
                     toInsert += CallLogEntity(
