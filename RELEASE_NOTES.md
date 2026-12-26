@@ -4,6 +4,18 @@ All notable changes across SmartDial Android builds (`com.smartdial.app`).
 
 ---
 
+## v1.5.8 — Latest Signed Release APK
+*December 26, 2026*
+- **APK:** [SmartDial-v1.5.8-release.apk (6.9 MB)](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.8-release.apk) (`7,198,767` bytes)
+- **SHA-256:** `BE470E6A57A0DA20949B91CFBBB7A1BE297DA98AD2EA272AC149BC25A7678077`
+- **Release Tag:** [SmartDial-v1.5.8](https://github.com/sakhanamit/SmartDial/releases/tag/SmartDial-v1.5.8)
+- **Repository & Landing Page Updates:**
+  - Published `SmartDial-v1.5.8-release.apk` directly to `main` and updated `README.md`, `index.html`, and `RELEASE_NOTES.md` download links.
+  - Applied GitHub repository polish (`.github/` CI workflow, Dependabot, issue & PR templates, `assets/smartdial-banner.svg`, `CONTRIBUTING.md`, `LICENSE`, and `SECURITY.md`).
+  - Removed legacy `SmartDial-v1.5.3-source.zip` and stale local duplicates.
+
+---
+
 ## v1.5.3 — Block/Spam Safety & Cleaner Headers (`versionCode = 9`)
 *December 24, 2026*
 - **APK:** [SmartDial-v1.5.3-release.apk (6.9 MB)](https://github.com/sakhanamit/SmartDial/releases/download/SmartDial-v1.5.3/SmartDial-v1.5.3-release.apk)

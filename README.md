@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sakhanamit/SmartDial/releases/tag/SmartDial-v1.5.3">
-    <img src="https://img.shields.io/badge/release-v1.5.3-0f766e?style=for-the-badge&logo=android&logoColor=white" alt="Latest Release v1.5.3" />
+  <a href="https://github.com/sakhanamit/SmartDial/releases/tag/SmartDial-v1.5.8">
+    <img src="https://img.shields.io/badge/release-v1.5.8-0f766e?style=for-the-badge&logo=android&logoColor=white" alt="Latest Release v1.5.8" />
   </a>
   <a href="https://sakhanamit.github.io/SmartDial/">
     <img src="https://img.shields.io/badge/website-live-14b8a6?style=for-the-badge&logo=githubpages&logoColor=white" alt="Live Website" />
@@ -19,7 +19,7 @@
 
 <p align="center">
   <strong>A modern, fast, privacy-first Android phone dialer</strong> built with Kotlin, Jetpack Compose, Material 3, Room, DataStore, and Android Telecom.<br />
-  <a href="https://github.com/sakhanamit/SmartDial/releases/download/SmartDial-v1.5.3/SmartDial-v1.5.3-release.apk"><strong>Download APK (v1.5.3)</strong></a>
+  <a href="https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.8-release.apk"><strong>Download APK (v1.5.8)</strong></a>
   &bull;
   <a href="https://sakhanamit.github.io/SmartDial/"><strong>Live Website</strong></a>
   &bull;
@@ -77,7 +77,7 @@ flowchart LR
 ## Quick Start
 
 ### Install Release APK
-1. Download **[SmartDial-v1.5.3-release.apk](https://github.com/sakhanamit/SmartDial/releases/download/SmartDial-v1.5.3/SmartDial-v1.5.3-release.apk)** (`6.9 MB`, `versionCode = 9`, Android 8.0+).
+1. Download **[SmartDial-v1.5.8-release.apk](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.8-release.apk)** (`6.9 MB`, Android 8.0+, SHA-256: `BE470E6A57A0DA20949B91CFBBB7A1BE297DA98AD2EA272AC149BC25A7678077`).
 2. Open the APK on your Android device and allow installation if prompted.
 3. Complete the onboarding screen: grant permissions and set **SmartDial** as your default phone app.
 
