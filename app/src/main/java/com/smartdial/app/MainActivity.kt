@@ -171,6 +171,8 @@ private fun SmartDialRoot(viewModel: DialerViewModel) {
     val photoSuggestions by viewModel.photoSuggestions.collectAsStateWithLifecycle()
     val pendingSuggestionsCount by viewModel.pendingPhotoSuggestionsCount.collectAsStateWithLifecycle()
     val announcementStatusNote by viewModel.announcementStatusNote.collectAsStateWithLifecycle()
+    val spamList by viewModel.spamList.collectAsStateWithLifecycle()
+    val blocklistEntryCount by viewModel.blocklistEntryCount.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(DialerTab.RECENTS) }
     var showSettings by remember { mutableStateOf(false) }
@@ -241,9 +243,11 @@ private fun SmartDialRoot(viewModel: DialerViewModel) {
                         onBlockNumber = { number, reason ->
                             viewModel.blockNumber(number, reason)
                             scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
                                 val res = snackbarHostState.showSnackbar(
                                     message = "Blocked ${com.smartdial.app.ui.components.stripPhoneHyphens(number)}",
-                                    actionLabel = "Undo"
+                                    actionLabel = "Undo",
+                                    duration = androidx.compose.material3.SnackbarDuration.Long
                                 )
                                 if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                                     viewModel.unblockNumber(number)
@@ -253,9 +257,11 @@ private fun SmartDialRoot(viewModel: DialerViewModel) {
                         onReportSpam = { number, reason ->
                             viewModel.reportSpam(number, reason)
                             scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
                                 val res = snackbarHostState.showSnackbar(
                                     message = "Marked ${com.smartdial.app.ui.components.stripPhoneHyphens(number)} as spam",
-                                    actionLabel = "Undo"
+                                    actionLabel = "Undo",
+                                    duration = androidx.compose.material3.SnackbarDuration.Long
                                 )
                                 if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
                                     viewModel.unmarkSpam(number)
@@ -265,16 +271,29 @@ private fun SmartDialRoot(viewModel: DialerViewModel) {
                         onUnblockNumber = { number ->
                             viewModel.unblockNumber(number)
                             scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
                                 snackbarHostState.showSnackbar("Unblocked ${com.smartdial.app.ui.components.stripPhoneHyphens(number)}")
                             }
                         },
                         onUnmarkSpam = { number ->
                             viewModel.unmarkSpam(number)
                             scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
                                 snackbarHostState.showSnackbar("Removed spam flag for ${com.smartdial.app.ui.components.stripPhoneHyphens(number)}")
                             }
                         },
                         onDeleteLog = viewModel::deleteCallLog,
+                        onDeleteSelectedLogs = { ids, deletedAll ->
+                            viewModel.deleteSelectedCallLogs(ids, deletedAll) {
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        if (deletedAll) "Call history cleared"
+                                        else "Deleted ${ids.size} ${if (ids.size == 1) "entry" else "entries"}"
+                                    )
+                                }
+                            }
+                        },
                         onSimulateIncomingCall = viewModel::simulateIncomingCall,
                         onSimulateSpamCall = viewModel::simulateSpamIncomingCall,
                         onOpenSettings = { showSettings = true },
@@ -427,6 +446,45 @@ private fun SmartDialRoot(viewModel: DialerViewModel) {
                 photoSyncStatus = photoSyncStatus,
                 pendingPhotoSuggestionsCount = pendingSuggestionsCount,
                 announcementStatusNote = announcementStatusNote,
+                spamList = spamList,
+                blocklistEntryCount = blocklistEntryCount,
+                onToggleCommunityBlocklist = viewModel::setCommunityBlocklistEnabled,
+                onUpdateCommunityBlocklist = {
+                    viewModel.updateCommunityBlocklist { msg ->
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                    }
+                },
+                onAddBlockedPrefix = { prefix ->
+                    viewModel.addBlockedPrefix(prefix)
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Blocking prefix $prefix locally")
+                    }
+                },
+                onRemoveBlockedPrefix = { prefix ->
+                    viewModel.removeBlockedPrefix(prefix)
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Removed prefix $prefix")
+                    }
+                },
+                onUnblockNumber = { number ->
+                    viewModel.unblockNumber(number)
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Unblocked ${com.smartdial.app.ui.components.stripPhoneHyphens(number)}")
+                    }
+                },
+                onUnmarkSpam = { number ->
+                    viewModel.unmarkSpam(number)
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Removed spam flag for ${com.smartdial.app.ui.components.stripPhoneHyphens(number)}")
+                    }
+                },
                 onOpenGooglePhotos = { showGooglePhotos = true },
                 onDismiss = { showSettings = false },
                 onSelectTheme = viewModel::setThemeStyle,

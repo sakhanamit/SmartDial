@@ -1,8 +1,12 @@
 package com.smartdial.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,21 +27,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Report
-import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,12 +61,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartdial.app.domain.model.CallDirection
 import com.smartdial.app.domain.model.CallEntry
 import com.smartdial.app.domain.model.CallHistoryFilter
+import com.smartdial.app.domain.spam.IndiaSeriesCategory
+import com.smartdial.app.domain.spam.SpamEngine
 import com.smartdial.app.ui.components.CallerAvatar
 import com.smartdial.app.ui.components.formatCallDurationHuman
 import com.smartdial.app.ui.components.formatDurationTimer
@@ -70,6 +84,7 @@ import com.smartdial.app.ui.theme.LocalSmartDialColors
  * - Clean status icons, avatars, timestamps, duration, quick callback, and REC badges
  * - Warning confirmation dialogs before Block / Spam + persistent Unblock / Not Spam reverse actions
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RecentsScreen(
     callLogs: List<CallEntry>,
@@ -82,6 +97,7 @@ fun RecentsScreen(
     onUnblockNumber: (String) -> Unit = {},
     onUnmarkSpam: (String) -> Unit = {},
     onDeleteLog: (Long) -> Unit,
+    onDeleteSelectedLogs: (List<Long>, Boolean) -> Unit = { ids, _ -> ids.forEach(onDeleteLog) },
     onSimulateIncomingCall: () -> Unit,
     onSimulateSpamCall: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -89,11 +105,19 @@ fun RecentsScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalSmartDialColors.current
+    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
     var expandedEntryId by remember { mutableStateOf<Long?>(null) }
     var playingRecordingEntry by remember { mutableStateOf<CallEntry?>(null) }
     var entryPendingDelete by remember { mutableStateOf<CallEntry?>(null) }
     var entryPendingBlock by remember { mutableStateOf<CallEntry?>(null) }
     var entryPendingSpam by remember { mutableStateOf<CallEntry?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showDeleteSelectedDialog by remember { mutableStateOf(false) }
+
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val allVisibleIds = remember(callLogs) { callLogs.map { it.id }.toSet() }
+    val allSelected = isSelectionMode && allVisibleIds.isNotEmpty() && selectedIds.containsAll(allVisibleIds)
 
     Column(modifier = modifier.fillMaxSize()) {
         // Top App Bar (no top-right Settings icon; Settings lives in bottom nav bar)
@@ -119,13 +143,16 @@ fun RecentsScreen(
             items(CallHistoryFilter.entries) { filter ->
                 FilterChip(
                     selected = filter == selectedFilter,
-                    onClick = { onSelectFilter(filter) },
+                    onClick = {
+                        selectedIds = emptySet()
+                        onSelectFilter(filter)
+                    },
                     label = { Text(filter.label) }
                 )
             }
         }
 
-        // Call History List Card with pinned header so scrolling rows never clip at the rounded top
+        // Call History List Card with pinned header (transforms into multi-select bar on long press)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -133,23 +160,67 @@ fun RecentsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Call History",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${callLogs.size} entries",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (isSelectionMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { selectedIds = emptySet() }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Cancel selection",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "${selectedIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedIds = if (allSelected) emptySet() else allVisibleIds
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SelectAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (allSelected) "None" else "Select All")
+                        }
+                        IconButton(onClick = { showDeleteSelectedDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete selected entries",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Call History",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${callLogs.size} entries",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
@@ -169,21 +240,46 @@ fun RecentsScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         items(callLogs, key = { it.id }) { entry ->
-                            val isExpanded = expandedEntryId == entry.id
+                            val isExpanded = !isSelectionMode && expandedEntryId == entry.id
+                            val isSelected = entry.id in selectedIds
                             CallHistoryRow(
                                 entry = entry,
                                 isExpanded = isExpanded,
+                                isSelectionMode = isSelectionMode,
+                                isSelected = isSelected,
                                 onToggleExpand = {
-                                    expandedEntryId = if (isExpanded) null else entry.id
+                                    if (isSelectionMode) {
+                                        selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
+                                    } else {
+                                        expandedEntryId = if (isExpanded) null else entry.id
+                                    }
+                                },
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    expandedEntryId = null
+                                    selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
                                 },
                                 onCallBack = { onCallBack(entry) },
                                 onBlock = { entryPendingBlock = entry },
                                 onUnblock = { onUnblockNumber(entry.phoneNumber) },
                                 onReportSpam = { entryPendingSpam = entry },
                                 onUnmarkSpam = { onUnmarkSpam(entry.phoneNumber) },
+                                onReport1909 = {
+                                    val clean = com.smartdial.app.ui.components.stripPhoneHyphens(entry.phoneNumber)
+                                    val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:1909")).apply {
+                                        putExtra("sms_body", "Unsolicited commercial call from $clean")
+                                    }
+                                    runCatching { context.startActivity(smsIntent) }
+                                },
                                 onDelete = { entryPendingDelete = entry },
                                 onOpenRecording = { playingRecordingEntry = entry },
-                                onAvatarClick = { onAvatarClick(entry) }
+                                onAvatarClick = {
+                                    if (isSelectionMode) {
+                                        selectedIds = if (isSelected) selectedIds - entry.id else selectedIds + entry.id
+                                    } else {
+                                        onAvatarClick(entry)
+                                    }
+                                }
                             )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -194,6 +290,41 @@ fun RecentsScreen(
                 }
             }
         }
+    }
+
+    if (showDeleteSelectedDialog) {
+        val count = selectedIds.size
+        val deletingAll = selectedFilter == CallHistoryFilter.ALL && allVisibleIds.isNotEmpty() && selectedIds.containsAll(allVisibleIds)
+        AlertDialog(
+            onDismissRequest = { showDeleteSelectedDialog = false },
+            icon = { Icon(Icons.Rounded.Warning, contentDescription = "Warning", tint = MaterialTheme.colorScheme.error) },
+            title = { Text("Delete $count ${if (count == 1) "Entry" else "Entries"}?") },
+            text = {
+                Text(
+                    if (deletingAll) {
+                        "Delete all $count entries from Call History? Cleared entries will not re-appear after restart."
+                    } else {
+                        "Delete the $count selected call history ${if (count == 1) "entry" else "entries"}?"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val ids = selectedIds.toList()
+                        showDeleteSelectedDialog = false
+                        selectedIds = emptySet()
+                        onDeleteSelectedLogs(ids, deletingAll)
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSelectedDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     entryPendingBlock?.let { entry ->
@@ -320,16 +451,21 @@ fun RecentsScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CallHistoryRow(
     entry: CallEntry,
     isExpanded: Boolean,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
     onToggleExpand: () -> Unit,
+    onLongPress: () -> Unit = {},
     onCallBack: () -> Unit,
     onBlock: () -> Unit,
     onUnblock: () -> Unit,
     onReportSpam: () -> Unit,
     onUnmarkSpam: () -> Unit,
+    onReport1909: () -> Unit = {},
     onDelete: () -> Unit,
     onOpenRecording: () -> Unit,
     onAvatarClick: () -> Unit
@@ -338,18 +474,36 @@ private fun CallHistoryRow(
     val displayName = entry.contactName ?: com.smartdial.app.ui.components.stripPhoneHyphens(entry.phoneNumber)
     val cleanNumber = com.smartdial.app.ui.components.stripPhoneHyphens(entry.phoneNumber)
     val isWork = entry.label.equals("Work", ignoreCase = true) && entry.avatarKey == null
-    val isSpamRow = entry.isSpam || entry.direction == CallDirection.SPAM || entry.direction == CallDirection.BLOCKED
+    val seriesCategory = SpamEngine.classifyIndiaSeries(entry.phoneNumber)
+    val isBlockedBadge = entry.isBlocked || entry.direction == CallDirection.BLOCKED
+    val isSpamOnlyBadge = !isBlockedBadge && (entry.isSpam || entry.direction == CallDirection.SPAM)
+    val isSpamRow = isBlockedBadge || isSpamOnlyBadge
+    val rowBg = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f) else Color.Transparent
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggleExpand)
+            .background(rowBg)
+            .combinedClickable(
+                onClick = onToggleExpand,
+                onLongClick = onLongPress
+            )
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (isSelectionMode) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) colors.connectedTeal else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+
             CallerAvatar(
                 name = displayName,
                 avatarKey = entry.avatarKey,
@@ -373,6 +527,42 @@ private fun CallHistoryRow(
                         maxLines = 1,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (isBlockedBadge || isSpamOnlyBadge) {
+                        Spacer(Modifier.width(6.dp))
+                        val badgeColor = if (isBlockedBadge) colors.spamBadge else MaterialTheme.colorScheme.error
+                        val badgeText = if (isBlockedBadge) "BLOCKED" else "SPAM"
+                        Surface(
+                            color = badgeColor.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                color = badgeColor,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    } else if (seriesCategory != IndiaSeriesCategory.NONE && seriesCategory.label != null) {
+                        // Neutral informational label per TRAI Reg 34A — never auto-tagged as spam
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = seriesCategory.label.orEmpty(),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (entry.isRecorded) {
                         Spacer(Modifier.width(6.dp))
                         Row(
@@ -420,21 +610,23 @@ private fun CallHistoryRow(
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CallDirectionIcon(direction = entry.direction)
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
-                            .clickable(onClick = onCallBack),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = "Call back",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (!isSelectionMode) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                                .clickable(onClick = onCallBack),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = "Call back",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(3.dp))
@@ -449,7 +641,7 @@ private fun CallHistoryRow(
         }
 
         // Clean full-width equal-weight action strip — never wraps or crushes Delete!
-        AnimatedVisibility(visible = isExpanded) {
+        AnimatedVisibility(visible = isExpanded && !isSelectionMode) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -487,7 +679,7 @@ private fun CallHistoryRow(
                 if (isMarkedSpam && !isBlockedRow) {
                     ActionPill(
                         label = "Not Spam",
-                        icon = Icons.Rounded.Undo,
+                        icon = Icons.AutoMirrored.Rounded.Undo,
                         tint = colors.connectedTeal,
                         onClick = onUnmarkSpam,
                         modifier = Modifier.weight(1f)
@@ -498,6 +690,15 @@ private fun CallHistoryRow(
                         icon = Icons.Rounded.Report,
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onReportSpam,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (isBlockedRow || isMarkedSpam || entry.contactName == null) {
+                    ActionPill(
+                        label = "1909",
+                        icon = Icons.Rounded.Sms,
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = onReport1909,
                         modifier = Modifier.weight(1f)
                     )
                 }

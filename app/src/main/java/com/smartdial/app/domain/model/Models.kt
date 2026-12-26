@@ -229,7 +229,11 @@ data class UserPreferences(
     val announceCallerName: Boolean = true,
     val announcementLanguage: AnnouncementLanguage = AnnouncementLanguage.HINDI,
     val announceSpamWarnings: Boolean = true,
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val callLogClearedAtMillis: Long = 0L,
+    val customBlockedPrefixes: Set<String> = emptySet(),
+    val communityBlocklistEnabled: Boolean = true,
+    val blocklistLastUpdatedMillis: Long = 0L
 )
 
 data class T9MatchResult(

@@ -32,7 +32,12 @@ data class CachedPhotoFile(
  */
 class ContactPhotoCacheManager(private val context: Context) {
 
+    // Volatile backend cache for auto-synced device contact photos (silently capped at 300 files).
     private val cacheDir: File = File(context.cacheDir, "contact_photos").apply { mkdirs() }
+
+    // Persistent app data directory for user-selected / cropped contact photos.
+    // Stored under filesDir so Android OS and LRU cache eviction never delete them on restart.
+    private val appDataDir: File = File(context.filesDir, "contact_photos").apply { mkdirs() }
 
     private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_ENTRIES) {}
 
@@ -91,7 +96,8 @@ class ContactPhotoCacheManager(private val context: Context) {
     }
 
     /**
-     * Caches an optimized contact photo picked directly from Google Photos or the Android Photo Picker.
+     * Saves an optimized contact photo picked directly from Google Photos or the Android Photo Picker
+     * into persistent app data (`filesDir/contact_photos`) so it survives app restarts and OS cache sweeps.
      */
     suspend fun cacheFromPickedUri(
         contactKey: String,
@@ -103,23 +109,22 @@ class ContactPhotoCacheManager(private val context: Context) {
         if (rawBytes.isEmpty()) return@withContext null
 
         val optimized = ImageOptimizationEngine.optimizeBytes(rawBytes) ?: return@withContext null
-        val stamp = System.currentTimeMillis()
-        val targetFile = fileForKey("picked_${contactKey}_$stamp", optimized.extension)
-        writeOptimizedToCache(targetFile, optimized)
+        val targetFile = pickedFileForKey(contactKey, optimized.extension)
+        writeOptimizedToAppData(targetFile, contactKey, optimized)
     }
 
     /**
-     * Caches an already-cropped bitmap from [com.smartdial.app.ui.screens.PhotoCropDialog]
-     * using [ImageOptimizationEngine] with a unique timestamped key so Compose recomposes immediately.
+     * Saves an already-cropped bitmap from [com.smartdial.app.ui.screens.PhotoCropDialog]
+     * into persistent app data (`filesDir/contact_photos`) with a unique timestamped filename
+     * containing `picked_` so Compose recomposes immediately and sync never overwrites it.
      */
     suspend fun cacheFromCroppedBitmap(
         contactKey: String,
         bitmap: Bitmap
     ): CachedPhotoFile? = withContext(Dispatchers.IO) {
         val optimized = ImageOptimizationEngine.optimizeBitmapOnly(bitmap)
-        val stamp = System.currentTimeMillis()
-        val targetFile = fileForKey("picked_${contactKey}_$stamp", optimized.extension)
-        writeOptimizedToCache(targetFile, optimized, bitmap)
+        val targetFile = pickedFileForKey(contactKey, optimized.extension)
+        writeOptimizedToAppData(targetFile, contactKey, optimized, bitmap)
     }
 
     suspend fun cacheFromContactPhoto(
@@ -166,6 +171,49 @@ class ContactPhotoCacheManager(private val context: Context) {
             writeOptimizedToCache(targetFile, optimized)
         } else {
             writeRawBytesToCache(fileForKey("contact_$contactKey", "jpg"), rawBytes)
+        }
+    }
+
+    private fun writeOptimizedToAppData(
+        targetFile: File,
+        contactKey: String,
+        optimized: OptimizedImageResult,
+        memoryBitmap: Bitmap? = null
+    ): CachedPhotoFile? {
+        appDataDir.mkdirs()
+        val tmpFile = File(appDataDir, "${targetFile.name}.tmp")
+        return try {
+            FileOutputStream(tmpFile).use { out ->
+                out.write(optimized.bytes)
+                out.fd.sync()
+            }
+            moveAtomically(tmpFile, targetFile)
+            targetFile.setLastModified(System.currentTimeMillis())
+            // Remove older user-picked files for this same contact so app data stays tidy
+            deletePickedPhotosForKey(contactKey, keepFileName = targetFile.name)
+            if (memoryBitmap != null) {
+                memoryCache.put(targetFile.absolutePath, memoryBitmap)
+            } else {
+                memoryCache.remove(targetFile.absolutePath)
+            }
+            CachedPhotoFile(
+                localPath = targetFile.absolutePath,
+                sizeBytes = optimized.bytes.size.toLong(),
+                contentHash = sha256(optimized.bytes)
+            )
+        } catch (_: Exception) {
+            tmpFile.delete()
+            null
+        }
+    }
+
+    fun deletePickedPhotosForKey(contactKey: String, keepFileName: String? = null) {
+        val prefix = pickedFilePrefix(contactKey)
+        appDataDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.startsWith(prefix) && f.name != keepFileName) {
+                memoryCache.remove(f.absolutePath)
+                f.delete()
+            }
         }
     }
 
@@ -230,8 +278,10 @@ class ContactPhotoCacheManager(private val context: Context) {
         val file = File(path)
         if (!file.exists()) return null
 
-        // Touch timestamp for backend LRU eviction ordering
-        file.setLastModified(System.currentTimeMillis())
+        // Touch timestamp only for auto-synced cache entries (never needed for app data files)
+        if (!isUserPickedPhoto(path)) {
+            file.setLastModified(System.currentTimeMillis())
+        }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
@@ -256,12 +306,17 @@ class ContactPhotoCacheManager(private val context: Context) {
         return File(cacheDir, "$safeName.$extension")
     }
 
+    fun pickedFileForKey(contactKey: String, extension: String = "webp", stampMillis: Long = System.currentTimeMillis()): File {
+        return File(appDataDir, buildPickedFileName(contactKey, extension, stampMillis))
+    }
+
     fun totalCacheBytes(): Long = cacheDir.listFiles()?.sumOf { it.length() } ?: 0L
 
     fun cachedFileCount(): Int = cacheDir.listFiles()?.count { isCacheImageFile(it) } ?: 0
 
     suspend fun clearAll() = withContext(Dispatchers.IO) {
         memoryCache.evictAll()
+        // Only wipe auto-synced cache; preserve user-selected photos saved in app data!
         cacheDir.listFiles()?.forEach { it.delete() }
     }
 
@@ -270,6 +325,24 @@ class ContactPhotoCacheManager(private val context: Context) {
         private const val MAX_MEMORY_ENTRIES = 32
         private const val HD_MAX_DIMENSION_PX = 1440
         private val CACHE_EXTENSIONS = setOf("webp", "jpg", "jpeg")
+
+        fun pickedFilePrefix(contactKey: String): String {
+            val safe = contactKey.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            return "picked_${safe}_"
+        }
+
+        fun buildPickedFileName(
+            contactKey: String,
+            extension: String = "webp",
+            stampMillis: Long = System.currentTimeMillis()
+        ): String = "${pickedFilePrefix(contactKey)}$stampMillis.$extension"
+
+        fun isUserPickedPhoto(path: String?): Boolean {
+            if (path.isNullOrBlank()) return false
+            val normalized = path.replace('\\', '/')
+            val fileName = normalized.substringAfterLast('/')
+            return fileName.startsWith("picked_") || normalized.contains("/files/contact_photos/")
+        }
 
         private fun isCacheImageFile(file: File): Boolean =
             file.isFile && CACHE_EXTENSIONS.contains(file.extension.lowercase())

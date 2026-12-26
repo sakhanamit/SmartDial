@@ -33,6 +33,9 @@ interface ContactDao {
     @Query("UPDATE contacts SET isBlocked = :blocked WHERE phoneNumber = :phoneNumber")
     suspend fun setBlockedByNumber(phoneNumber: String, blocked: Boolean)
 
+    @Query("UPDATE contacts SET isBlocked = :blocked WHERE id = :id")
+    suspend fun setBlockedById(id: Long, blocked: Boolean)
+
     @Query("UPDATE contacts SET avatarKey = :avatarKey, photoCachePath = :cachePath, photoSource = :source, photoUpdatedAtMillis = :updatedAt WHERE id = :id")
     suspend fun updatePhoto(
         id: Long,
@@ -90,6 +93,15 @@ interface CallLogDao {
         direction: String
     )
 
+    @Query("UPDATE call_logs SET isBlocked = :blocked, isSpam = :isSpam, spamReason = :reason, direction = :direction WHERE id = :id")
+    suspend fun updateSpamBlockById(
+        id: Long,
+        blocked: Boolean,
+        isSpam: Boolean,
+        reason: String?,
+        direction: String
+    )
+
     @Query(
         "UPDATE call_logs SET isBlocked = 0, isSpam = 0, spamReason = NULL, " +
             "direction = CASE WHEN durationSeconds > 0 THEN 'INCOMING' ELSE 'MISSED' END " +
@@ -116,17 +128,14 @@ interface CallLogDao {
 
 @Dao
 interface SpamDao {
-    @Query("SELECT * FROM spam_list WHERE source != 'USER_ALLOWED' ORDER BY flaggedAtMillis DESC")
+    @Query("SELECT * FROM spam_list ORDER BY flaggedAtMillis DESC")
     fun observeAll(): Flow<List<SpamEntryEntity>>
+
+    @Query("SELECT * FROM spam_list")
+    suspend fun getAll(): List<SpamEntryEntity>
 
     @Query("SELECT * FROM spam_list WHERE normalizedNumber = :normalized LIMIT 1")
     suspend fun findByNormalized(normalized: String): SpamEntryEntity?
-
-    @Query("SELECT * FROM spam_list WHERE source = 'REMOTE_FEED'")
-    suspend fun getRemoteFeedEntries(): List<SpamEntryEntity>
-
-    @Query("SELECT * FROM spam_list WHERE source = 'USER_ALLOWED'")
-    suspend fun getAllowedEntries(): List<SpamEntryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: SpamEntryEntity): Long
@@ -137,7 +146,10 @@ interface SpamDao {
     @Query("DELETE FROM spam_list WHERE normalizedNumber = :normalized")
     suspend fun remove(normalized: String)
 
-    @Query("SELECT COUNT(*) FROM spam_list WHERE source != 'USER_ALLOWED'")
+    @Query("DELETE FROM spam_list WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("SELECT COUNT(*) FROM spam_list")
     suspend fun count(): Int
 }
 

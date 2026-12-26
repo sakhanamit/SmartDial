@@ -3,6 +3,7 @@ package com.smartdial.app.data.preferences
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.smartdial.app.domain.model.AnnouncementLanguage
@@ -30,6 +31,10 @@ class UserPreferencesRepository(private val context: Context) {
         val ANNOUNCEMENT_LANGUAGE = stringPreferencesKey("announcement_language")
         val ANNOUNCE_SPAM_WARNINGS = booleanPreferencesKey("announce_spam_warnings")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val CALL_LOG_CLEARED_AT_MILLIS = longPreferencesKey("call_log_cleared_at_millis")
+        val CUSTOM_BLOCKED_PREFIXES = stringPreferencesKey("custom_blocked_prefixes")
+        val COMMUNITY_BLOCKLIST_ENABLED = booleanPreferencesKey("community_blocklist_enabled")
+        val BLOCKLIST_LAST_UPDATED_MILLIS = longPreferencesKey("blocklist_last_updated_millis")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -53,7 +58,16 @@ class UserPreferencesRepository(private val context: Context) {
                 runCatching { AnnouncementLanguage.valueOf(it) }.getOrNull()
             } ?: AnnouncementLanguage.HINDI,
             announceSpamWarnings = prefs[Keys.ANNOUNCE_SPAM_WARNINGS] ?: true,
-            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            callLogClearedAtMillis = prefs[Keys.CALL_LOG_CLEARED_AT_MILLIS] ?: 0L,
+            customBlockedPrefixes = prefs[Keys.CUSTOM_BLOCKED_PREFIXES]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                ?: emptySet(),
+            communityBlocklistEnabled = prefs[Keys.COMMUNITY_BLOCKLIST_ENABLED] ?: true,
+            blocklistLastUpdatedMillis = prefs[Keys.BLOCKLIST_LAST_UPDATED_MILLIS] ?: 0L
         )
     }
 
@@ -103,5 +117,45 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun setCallLogClearedAtMillis(millis: Long) {
+        context.dataStore.edit { it[Keys.CALL_LOG_CLEARED_AT_MILLIS] = millis }
+    }
+
+    suspend fun addBlockedPrefix(prefix: String) {
+        val clean = prefix.filter { it.isDigit() }
+        if (clean.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_BLOCKED_PREFIXES]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            current.add(clean)
+            prefs[Keys.CUSTOM_BLOCKED_PREFIXES] = current.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun removeBlockedPrefix(prefix: String) {
+        val clean = prefix.filter { it.isDigit() }
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_BLOCKED_PREFIXES]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && it != clean }
+                ?.toSet()
+                ?: emptySet()
+            prefs[Keys.CUSTOM_BLOCKED_PREFIXES] = current.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun setCommunityBlocklistEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COMMUNITY_BLOCKLIST_ENABLED] = enabled }
+    }
+
+    suspend fun setBlocklistLastUpdatedMillis(millis: Long) {
+        context.dataStore.edit { it[Keys.BLOCKLIST_LAST_UPDATED_MILLIS] = millis }
     }
 }

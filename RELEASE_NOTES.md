@@ -4,19 +4,17 @@ All notable changes across SmartDial Android builds (`com.smartdial.app`).
 
 ---
 
-## v1.5.9 — Self-Hosted Spam Feed, Auto-Block Fix & Security Hardening (`versionCode = 10`)
+## v1.5.9 — Full v1.5.8 Base + Auto-Block Fix & Security Hardening (`versionCode = 15`)
 *December 26, 2026*
-- **APK:** [SmartDial-v1.5.9-release.apk (6.86 MB)](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk) (`7,189,730` bytes)
-- **SHA-256:** `C3CB1A1DDF91FEF0F592E5C948AAD97DD702B1A3E064566C9AB57678425FFC5D`
-- **Self-Hosted Open Blocklist Feed (`spam_list.json`):**
-  - Daily Wi-Fi `WorkManager` sync (`SpamBlocklistSyncWorker`) downloads the static public feed from GitHub (`ETag` / `304 Not Modified`, 2 MB cap) and matches 100% locally on-device.
-  - Added `source` column (`USER`, `REMOTE_FEED`, `USER_ALLOWED`) via Room `MIGRATION_5_6` so contacts and call logs are preserved.
-- **Fixed Auto-Blocking Bug on Restart:**
+- **APK:** [SmartDial-v1.5.9-release.apk (6.87 MB)](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk) (`7,199,211` bytes)
+- **SHA-256:** `6EBA3248E7015B88B9A413744FCF7FF37873AF52F5285B0DD0EAAF83A251F87E`
+- **Built on Complete `v1.5.8` Source:**
+  - Restores all `v1.5.4`–`v1.5.8` features & fixes (`SpamEngine.kt`, `CommunityBlocklistManager.kt` syncing `spam_blocklist.json`, contact & call log deduplication, and contact photo persistence).
+- **Fixed Auto-Blocking Bug:**
   - `DeviceTelephonySync` now maps `CallLog.Calls.REJECTED_TYPE` (normal declined calls) to `MISSED` instead of `BLOCKED`.
-  - Unblocking or marking **Not Spam** clears all matching formatting variants (`+91`, `0`, hyphens) and persists a `USER_ALLOWED` override honored across restarts, feed syncs, and incoming call screening.
 - **Security Hardening:**
-  - Disabled app backups (`android:allowBackup="false"`), enforced HTTPS-only (`network_security_config.xml`, `usesCleartextTraffic="false"`), pinned `raw.githubusercontent.com` with redirects disabled for the spam feed worker, added R8 keep rule for `SpamBlocklistSyncWorker`, and capped `tel:` intent length to 32 characters.
-- **Verification:** `33/33` unit tests passed; signed R8-shrunk release APK (`v2` + `v3` verified with original SmartDial release key `fcd18d50…`, upgrades cleanly over `v1.5.8`).
+  - Disabled app backups (`android:allowBackup="false"`), enforced HTTPS-only (`network_security_config.xml`, `usesCleartextTraffic="false"`), pinned `sakhanamit.github.io` with redirects disabled in `CommunityBlocklistManager`, and capped `tel:` intent length to 32 characters.
+- **Verification:** `47/47` unit tests passed; signed R8-shrunk release APK (`v2` verified with original SmartDial release key `fcd18d50…`, upgrades cleanly over `v1.5.8`).
 
 ---
 

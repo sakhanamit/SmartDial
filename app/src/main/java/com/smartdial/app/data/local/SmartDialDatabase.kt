@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
 import com.smartdial.app.domain.model.CallDirection
 import java.util.concurrent.TimeUnit
 
@@ -18,7 +16,7 @@ import java.util.concurrent.TimeUnit
         PhotoCacheEntity::class,
         PhotoSuggestionEntity::class
     ],
-    version = 6,
+    version = 5,
     exportSchema = false
 )
 abstract class SmartDialDatabase : RoomDatabase() {
@@ -32,12 +30,6 @@ abstract class SmartDialDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: SmartDialDatabase? = null
 
-        private val MIGRATION_5_6 = object : Migration(5, 6) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE spam_list ADD COLUMN source TEXT NOT NULL DEFAULT 'USER'")
-            }
-        }
-
         fun getInstance(context: Context): SmartDialDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -45,7 +37,6 @@ abstract class SmartDialDatabase : RoomDatabase() {
                     SmartDialDatabase::class.java,
                     "smartdial.db"
                 )
-                    .addMigrations(MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

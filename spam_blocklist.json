@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-26",
+  "description": "SmartDial read-only community spam blocklist. Downloaded once daily via plain HTTPS GET with zero data collected from user devices. Never include TRAI 140/1600/1601 designated series.",
+  "entries": []
+}

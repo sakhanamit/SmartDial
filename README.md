@@ -77,7 +77,7 @@ flowchart LR
 ## Quick Start
 
 ### Install Release APK
-1. Download **[SmartDial-v1.5.9-release.apk](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk)** (`6.86 MB`, `versionCode = 10`, Android 8.0+, SHA-256: `C3CB1A1DDF91FEF0F592E5C948AAD97DD702B1A3E064566C9AB57678425FFC5D`).
+1. Download **[SmartDial-v1.5.9-release.apk](https://github.com/sakhanamit/SmartDial/raw/main/SmartDial-v1.5.9-release.apk)** (`6.87 MB`, `versionCode = 15`, Android 8.0+, SHA-256: `6EBA3248E7015B88B9A413744FCF7FF37873AF52F5285B0DD0EAAF83A251F87E`).
 2. Open the APK on your Android device and allow installation if prompted.
 3. Complete the onboarding screen: grant permissions and set **SmartDial** as your default phone app.
 
@@ -95,12 +95,15 @@ cd SmartDial
 ./gradlew testDebugUnitTest assembleRelease --no-daemon
 ```
 
-**Verified Test Suite (`v1.5.9`):** **33 / 33 unit tests passing**
+**Verified Test Suite (`v1.5.9`):** **47 / 47 unit tests passing**
 - `CallerAnnouncementTest` (`3/3`) — Indian-language normal & spam announcement formatting
+- `CallLogDeduplicationTest` (`4/4`) — call log deduplication across syncs
+- `ContactDeduplicationTest` (`4/4`) — multi-account contact merging & duplicate prevention
+- `ContactPhotoPersistenceTest` (`3/3`) — user-picked contact photo persistence
 - `FormattersTest` (`4/4`) — hyphen-free number formatting & durations
 - `ImageOptimizationEngineTest` (`7/7`) — proportional scaling, non-upscaling, sampling, savings, and 9:16 crop geometry
 - `SmartPhotoMatcherTest` (`6/6`) — contact matching, account classification, and LRU cache trimming
-- `SpamBlocklistFeedTest` (`5/5`) — self-hosted `spam_list.json` parsing, `+91`/`0` prefix matching, override preservation, and malformed JSON handling
+- `SpamEngineTest` (`8/8`) — on-device spam scoring, TRAI series protection & `spam_blocklist.json` parsing
 - `T9MatcherTest` (`8/8`) — name prefixes, initials, `+91`/`0`, hyphen-free & merged additional numbers
 
 ---

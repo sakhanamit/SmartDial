@@ -53,8 +53,7 @@ data class SpamEntryEntity(
     val reason: String,
     val isBlocked: Boolean = true,
     val reportCount: Int = 1,
-    val flaggedAtMillis: Long,
-    val source: String = "USER"
+    val flaggedAtMillis: Long
 )
 
 @Entity(tableName = "call_recordings")

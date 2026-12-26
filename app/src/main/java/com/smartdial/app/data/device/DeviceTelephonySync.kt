@@ -16,12 +16,16 @@ import com.smartdial.app.domain.model.PhotoSource
 import com.smartdial.app.domain.t9.T9Matcher
 import com.smartdial.app.telecom.PermissionHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class DeviceSyncSummary(
     val contactsImported: Int = 0,
     val callLogsImported: Int = 0,
-    val photosCached: Int = 0
+    val photosCached: Int = 0,
+    val duplicatesRemoved: Int = 0,
+    val callLogDuplicatesRemoved: Int = 0
 )
 
 /**
@@ -32,34 +36,49 @@ data class DeviceSyncSummary(
  */
 object DeviceTelephonySync {
 
+    // Prevents concurrent syncFromDevice() calls (e.g. startup init + onboarding/manual sync)
+    // from reading the same empty snapshot and double-inserting every contact or call log.
+    private val syncMutex = Mutex()
+
     @SuppressLint("MissingPermission")
     suspend fun syncFromDevice(
         context: Context,
         database: SmartDialDatabase,
         photoCacheManager: ContactPhotoCacheManager? = null,
         maxContacts: Int = 5000,
-        maxCallLogs: Int = 250
+        maxCallLogs: Int = 250,
+        ignoreCallsBeforeMillis: Long = 0L
     ): DeviceSyncSummary = withContext(Dispatchers.IO) {
-        val cache = photoCacheManager ?: ContactPhotoCacheManager(context.applicationContext)
-        var contactsCount = 0
-        var photosCount = 0
-        var logsCount = 0
+        syncMutex.withLock {
+            val cache = photoCacheManager ?: ContactPhotoCacheManager(context.applicationContext)
+            var contactsCount = 0
+            var photosCount = 0
+            var logsCount = 0
 
-        if (PermissionHelper.isPermissionGranted(context, Manifest.permission.READ_CONTACTS)) {
-            val result = importContactsAndPhotos(context, database, cache, maxContacts)
-            contactsCount = result.first
-            photosCount = result.second
+            // Always collapse any existing duplicate rows in Room first (e.g. 1000 -> 500 contacts, 1509 -> ~755 logs)
+            var duplicatesRemoved = deduplicateExistingContacts(database)
+            var callLogDuplicatesRemoved = deduplicateExistingCallLogs(database)
+
+            if (PermissionHelper.isPermissionGranted(context, Manifest.permission.READ_CONTACTS)) {
+                val result = importContactsAndPhotos(context, database, cache, maxContacts)
+                contactsCount = result.first
+                photosCount = result.second
+                duplicatesRemoved += deduplicateExistingContacts(database)
+            }
+
+            if (PermissionHelper.isPermissionGranted(context, Manifest.permission.READ_CALL_LOG)) {
+                logsCount = importCallLogs(context, database, maxCallLogs, ignoreCallsBeforeMillis)
+                callLogDuplicatesRemoved += deduplicateExistingCallLogs(database)
+            }
+
+            DeviceSyncSummary(
+                contactsImported = contactsCount,
+                callLogsImported = logsCount,
+                photosCached = photosCount,
+                duplicatesRemoved = duplicatesRemoved,
+                callLogDuplicatesRemoved = callLogDuplicatesRemoved
+            )
         }
-
-        if (PermissionHelper.isPermissionGranted(context, Manifest.permission.READ_CALL_LOG)) {
-            logsCount = importCallLogs(context, database, maxCallLogs)
-        }
-
-        DeviceSyncSummary(
-            contactsImported = contactsCount,
-            callLogsImported = logsCount,
-            photosCached = photosCount
-        )
     }
 
     /**
@@ -118,9 +137,7 @@ object DeviceTelephonySync {
 
                     if (photoUri == null && contactId == null) continue
                     // Skip overwriting user-picked custom HD/cropped photos from Google Photos
-                    if (existing.photoSource == PhotoSource.GOOGLE_PHOTOS_CACHED.name &&
-                        existing.photoCachePath?.contains("picked_") == true
-                    ) continue
+                    if (ContactPhotoCacheManager.isUserPickedPhoto(existing.photoCachePath)) continue
 
                     val cached = photoCacheManager.cacheFromContactPhoto(key, contactId, photoUri)
                     if (cached != null && cached.localPath != existing.photoCachePath) {
@@ -201,6 +218,171 @@ object DeviceTelephonySync {
         ContactAccountSource.GOOGLE -> 3
         ContactAccountSource.PHONE -> 2
         ContactAccountSource.SIM -> 1
+    }
+
+    /**
+     * Symmetric rule for deciding whether two contact rows represent the same contact entry
+     * (and should be merged) vs. two distinct Google accounts (which stay separate).
+     */
+    fun shouldMergeContactAccounts(
+        sourceA: ContactAccountSource,
+        accountNameA: String?,
+        sourceB: ContactAccountSource,
+        accountNameB: String?
+    ): Boolean {
+        val normA = accountNameA?.trim()?.lowercase().orEmpty()
+        val normB = accountNameB?.trim()?.lowercase().orEmpty()
+        // Keep contacts from two DIFFERENT named Google accounts separate
+        if (sourceA == ContactAccountSource.GOOGLE && sourceB == ContactAccountSource.GOOGLE &&
+            normA.isNotEmpty() && normB.isNotEmpty() && normA != normB
+        ) {
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Collapses any existing duplicate contacts already stored in Room (for instance, from
+     * an earlier concurrent sync or Google + Phone/SIM/WhatsApp duplicate rows), preserving
+     * favorites, blocked status, emails, custom picked photos, and all merged phone numbers.
+     */
+    suspend fun deduplicateExistingContacts(database: SmartDialDatabase): Int {
+        val all = database.contactDao().getAll()
+        if (all.size <= 1) return 0
+
+        // Prefer richer / higher-priority rows as the canonical keeper
+        val sorted = all.sortedWith(
+            compareByDescending<ContactEntity> {
+                sourcePriority(
+                    runCatching { ContactAccountSource.valueOf(it.accountSource) }
+                        .getOrDefault(ContactAccountSource.PHONE)
+                )
+            }
+                .thenByDescending { ContactPhotoCacheManager.isUserPickedPhoto(it.photoCachePath) }
+                .thenByDescending { !it.photoCachePath.isNullOrBlank() }
+                .thenByDescending { it.isFavorite }
+                .thenByDescending { !it.accountName.isNullOrBlank() }
+                .thenBy { it.id }
+        )
+
+        val keepers = mutableListOf<ContactEntity>()
+        val keepersByGroup = mutableMapOf<String, Int>()
+        val keepersByNumber = mutableMapOf<String, MutableList<Int>>()
+        val idsToDelete = mutableListOf<Long>()
+        val modifiedKeeperIds = mutableSetOf<Long>()
+
+        for (candidate in sorted) {
+            val candSrc = runCatching { ContactAccountSource.valueOf(candidate.accountSource) }
+                .getOrDefault(ContactAccountSource.PHONE)
+            val candGroup = contactGroupKey(candidate.name, candSrc, candidate.accountName)
+            val candNums = entityNumbers(candidate)
+            val candNumKeys = candNums.map { canonicalNumberKey(it) }.filter { it.isNotEmpty() }
+
+            var matchIdx = keepersByGroup[candGroup]
+            if (matchIdx == null) {
+                val candNameNorm = candidate.name.trim().lowercase().replace(Regex("\\s+"), " ")
+                outer@ for (nk in candNumKeys) {
+                    val list = keepersByNumber[nk] ?: continue
+                    for (idx in list) {
+                        val k = keepers[idx]
+                        val kSrc = runCatching { ContactAccountSource.valueOf(k.accountSource) }
+                            .getOrDefault(ContactAccountSource.PHONE)
+                        val kNameNorm = k.name.trim().lowercase().replace(Regex("\\s+"), " ")
+                        if (shouldMergeContactAccounts(kSrc, k.accountName, candSrc, candidate.accountName) &&
+                            (kNameNorm == candNameNorm || candSrc != kSrc || k.accountName.isNullOrBlank() || candidate.accountName.isNullOrBlank())
+                        ) {
+                            matchIdx = idx
+                            break@outer
+                        }
+                    }
+                }
+            }
+
+            if (matchIdx != null) {
+                val keeper = keepers[matchIdx]
+                val mergedNumbers = (entityNumbers(keeper) + candNums)
+                    .map { cleanStoredNumber(it) }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy { canonicalNumberKey(it) }
+                val primaryNum = mergedNumbers.firstOrNull() ?: keeper.phoneNumber
+                val extrasSerialized = mergedNumbers.drop(1).joinToString("|")
+
+                val keeperSrc = runCatching { ContactAccountSource.valueOf(keeper.accountSource) }
+                    .getOrDefault(ContactAccountSource.PHONE)
+                val bestSrc = if (sourcePriority(candSrc) > sourcePriority(keeperSrc)) candSrc else keeperSrc
+                val bestAccountName = keeper.accountName?.takeIf { it.isNotBlank() }
+                    ?: candidate.accountName?.takeIf { it.isNotBlank() }
+                val bestEmail = keeper.email?.takeIf { it.isNotBlank() }
+                    ?: candidate.email?.takeIf { it.isNotBlank() }
+                val bestFav = keeper.isFavorite || candidate.isFavorite
+                val bestBlocked = keeper.isBlocked || candidate.isBlocked
+                val candHasPicked = ContactPhotoCacheManager.isUserPickedPhoto(candidate.photoCachePath)
+                val keeperHasPicked = ContactPhotoCacheManager.isUserPickedPhoto(keeper.photoCachePath)
+                val useCandPhoto = (candHasPicked && !keeperHasPicked) ||
+                    (keeper.photoCachePath.isNullOrBlank() && !candidate.photoCachePath.isNullOrBlank())
+
+                val updated = keeper.copy(
+                    phoneNumber = primaryNum,
+                    additionalNumbers = extrasSerialized,
+                    isFavorite = bestFav,
+                    isBlocked = bestBlocked,
+                    email = bestEmail,
+                    accountSource = bestSrc.name,
+                    accountName = bestAccountName,
+                    photoCachePath = if (useCandPhoto) candidate.photoCachePath else keeper.photoCachePath,
+                    photoSource = if (useCandPhoto) candidate.photoSource else keeper.photoSource,
+                    avatarKey = keeper.avatarKey ?: candidate.avatarKey
+                )
+                if (updated != keeper) {
+                    keepers[matchIdx] = updated
+                    modifiedKeeperIds += updated.id
+                }
+                for (nk in candNumKeys) {
+                    val list = keepersByNumber.getOrPut(nk) { mutableListOf() }
+                    if (matchIdx !in list) list += matchIdx
+                }
+                idsToDelete += candidate.id
+            } else {
+                val idx = keepers.size
+                keepers += candidate
+                keepersByGroup[candGroup] = idx
+                for (nk in candNumKeys) {
+                    keepersByNumber.getOrPut(nk) { mutableListOf() } += idx
+                }
+            }
+        }
+
+        if (idsToDelete.isEmpty()) return 0
+
+        for (keeper in keepers) {
+            if (keeper.id in modifiedKeeperIds) {
+                database.contactDao().updateDetails(
+                    id = keeper.id,
+                    name = keeper.name,
+                    phoneNumber = keeper.phoneNumber,
+                    label = keeper.label,
+                    email = keeper.email,
+                    accountSource = keeper.accountSource,
+                    accountName = keeper.accountName
+                )
+                database.contactDao().updateAdditionalNumbers(keeper.id, keeper.additionalNumbers)
+                database.contactDao().setFavorite(keeper.id, keeper.isFavorite)
+                database.contactDao().setBlockedById(keeper.id, keeper.isBlocked)
+                if (!keeper.photoCachePath.isNullOrBlank()) {
+                    database.contactDao().updatePhoto(
+                        id = keeper.id,
+                        avatarKey = keeper.avatarKey,
+                        cachePath = keeper.photoCachePath,
+                        source = keeper.photoSource,
+                        updatedAt = keeper.photoUpdatedAtMillis
+                    )
+                }
+            }
+        }
+        for (delId in idsToDelete) {
+            database.contactDao().deleteById(delId)
+        }
+        return idsToDelete.size
     }
 
     private data class RawAccountInfo(
@@ -323,13 +505,21 @@ object DeviceTelephonySync {
 
                     val groupKey = contactGroupKey(name, primaryAccount.source, primaryAccount.accountName)
                     val existing = existingByGroupKey[groupKey] ?: run {
-                        // Only fall back to number match if the account matches or existing has no account
+                        // Symmetric fallback: merge same number across Google + Phone/SIM/WhatsApp
+                        // while keeping two DIFFERENT named Google accounts separate.
                         val byNum = existingByNumberKey[numKey]
-                        if (byNum != null && (
-                                byNum.accountName.equals(primaryAccount.accountName, ignoreCase = true) ||
-                                    byNum.accountName.isNullOrBlank()
+                        if (byNum != null) {
+                            val byNumSrc = runCatching {
+                                ContactAccountSource.valueOf(byNum.accountSource)
+                            }.getOrDefault(ContactAccountSource.PHONE)
+                            if (shouldMergeContactAccounts(
+                                    byNumSrc,
+                                    byNum.accountName,
+                                    primaryAccount.source,
+                                    primaryAccount.accountName
                                 )
-                        ) byNum else null
+                            ) byNum else null
+                        } else null
                     }
 
                     if (existing != null) {
@@ -374,7 +564,10 @@ object DeviceTelephonySync {
                         }
 
                         // Refresh missing contact photo on existing contacts
-                        if (current.photoCachePath.isNullOrBlank() && (photoUri != null || contactId != null)) {
+                        val currentPhotoMissing = current.photoCachePath.isNullOrBlank() ||
+                            (!ContactPhotoCacheManager.isUserPickedPhoto(current.photoCachePath) &&
+                                !java.io.File(current.photoCachePath).exists())
+                        if (currentPhotoMissing && (photoUri != null || contactId != null)) {
                             val cached = cache.cacheFromContactPhoto(numKey, contactId, photoUri)
                             if (cached != null) {
                                 database.contactDao().updatePhoto(
@@ -458,15 +651,103 @@ object DeviceTelephonySync {
         return inserted to cachedPhotos
     }
 
+    /**
+     * Canonical signature used to catch exact duplicate call log entries even if formatted
+     * with different country codes (`+91` vs `0`) or synced twice within a 5-second window.
+     */
+    fun callLogDedupeSignature(
+        phoneNumber: String,
+        direction: String,
+        durationSeconds: Long,
+        timestampMillis: Long
+    ): String {
+        val key = canonicalNumberKey(phoneNumber).ifEmpty { phoneNumber.trim() }
+        val bucketMs = if (durationSeconds > 0L) 60_000L else 5_000L
+        return "$key|$direction|$durationSeconds|${timestampMillis / bucketMs}"
+    }
+
+    /**
+     * Checks whether two call log entries represent the same physical call (handles both
+     * exact duplicate sync rows AND CallManager logging end-time vs system CallLog start-time).
+     */
+    fun areDuplicateCallLogs(
+        phoneA: String,
+        directionA: String,
+        durationA: Long,
+        timestampA: Long,
+        phoneB: String,
+        directionB: String,
+        durationB: Long,
+        timestampB: Long
+    ): Boolean {
+        val keyA = canonicalNumberKey(phoneA).ifEmpty { phoneA.trim() }
+        val keyB = canonicalNumberKey(phoneB).ifEmpty { phoneB.trim() }
+        if (keyA != keyB || directionA != directionB || durationA != durationB) return false
+        val diff = kotlin.math.abs(timestampA - timestampB)
+        if (diff <= 15_000L) return true
+        // Real Telecom calls: CallManager logs at end-of-call while Android CallLog records start-of-call
+        if (durationA > 0L) {
+            val expectedShift = durationA * 1000L
+            if (kotlin.math.abs(diff - expectedShift) <= 15_000L) return true
+        }
+        return false
+    }
+
+    /**
+     * Removes duplicate call log rows already persisted in Room (e.g. from concurrent syncs),
+     * keeping the richest record (recorded audio, blocked/spam flag, contact name, photo).
+     */
+    suspend fun deduplicateExistingCallLogs(database: SmartDialDatabase): Int {
+        val all = database.callLogDao().getAll()
+        if (all.size <= 1) return 0
+
+        // Prefer richer rows as the keeper (recorded > blocked/spam > named > photo > older id)
+        val sorted = all.sortedWith(
+            compareByDescending<CallLogEntity> { it.isRecorded }
+                .thenByDescending { it.isBlocked }
+                .thenByDescending { it.isSpam }
+                .thenByDescending { !it.contactName.isNullOrBlank() }
+                .thenByDescending { !it.photoCachePath.isNullOrBlank() }
+                .thenBy { it.id }
+        )
+
+        val keepersByKey = mutableMapOf<String, MutableList<CallLogEntity>>()
+        val idsToDelete = mutableListOf<Long>()
+
+        for (entry in sorted) {
+            val key = canonicalNumberKey(entry.phoneNumber).ifEmpty { entry.phoneNumber.trim() }
+            val bucket = keepersByKey.getOrPut(key) { mutableListOf() }
+            val isDup = bucket.any { existing ->
+                areDuplicateCallLogs(
+                    existing.phoneNumber, existing.direction, existing.durationSeconds, existing.timestampMillis,
+                    entry.phoneNumber, entry.direction, entry.durationSeconds, entry.timestampMillis
+                )
+            }
+            if (isDup) {
+                idsToDelete += entry.id
+            } else {
+                bucket += entry
+            }
+        }
+
+        for (id in idsToDelete) {
+            database.callLogDao().deleteById(id)
+        }
+        return idsToDelete.size
+    }
+
     private suspend fun importCallLogs(
         context: Context,
         database: SmartDialDatabase,
-        limit: Int
+        limit: Int,
+        ignoreCallsBeforeMillis: Long = 0L
     ): Int {
         val existingLogs = database.callLogDao().getAll()
-        val existingSignatures = existingLogs
-            .map { "${canonicalNumberKey(it.phoneNumber)}_${it.timestampMillis / 5_000L}" }
-            .toMutableSet()
+        val existingByKey = mutableMapOf<String, MutableList<CallLogEntity>>()
+        for (log in existingLogs) {
+            val k = canonicalNumberKey(log.phoneNumber).ifEmpty { log.phoneNumber.trim() }
+            existingByKey.getOrPut(k) { mutableListOf() } += log
+        }
 
         // Map ALL numbers (primary + additionalNumbers) to their contact entity
         val contactsByKey = mutableMapOf<String, ContactEntity>()
@@ -478,12 +759,6 @@ object DeviceTelephonySync {
                 }
             }
         }
-
-        // Respect explicit Unblock / Not Spam overrides so restarting never re-blocks them
-        val allowedKeys = database.spamDao().getAllowedEntries()
-            .map { canonicalNumberKey(it.normalizedNumber) }
-            .filter { it.isNotEmpty() }
-            .toSet()
 
         val toInsert = mutableListOf<CallLogEntity>()
         val projection = arrayOf(
@@ -511,38 +786,47 @@ object DeviceTelephonySync {
                 while (cursor.moveToNext() && toInsert.size < limit) {
                     val rawNumber = cursor.getString(numCol)?.trim().orEmpty()
                     if (rawNumber.isEmpty()) continue
-                    val cleaned = cleanStoredNumber(rawNumber)
-                    val key = canonicalNumberKey(cleaned)
                     val timestamp = cursor.getLong(dateCol)
-                    val signature = "${key}_${timestamp / 5_000L}"
-                    if (!existingSignatures.add(signature)) continue
+                    if (ignoreCallsBeforeMillis > 0L && timestamp <= ignoreCallsBeforeMillis) continue
 
-                    val matchedContact = contactsByKey[key]
-                    val cachedName = cursor.getString(nameCol)?.takeIf { it.isNotBlank() }
-                        ?: matchedContact?.name
-                    val isUserAllowed = key.isNotEmpty() && key in allowedKeys
+                    val cleaned = cleanStoredNumber(rawNumber)
+                    val key = canonicalNumberKey(cleaned).ifEmpty { cleaned }
+                    val duration = cursor.getLong(durCol)
                     val direction = when (cursor.getInt(typeCol)) {
                         CallLog.Calls.INCOMING_TYPE -> CallDirection.INCOMING
                         CallLog.Calls.OUTGOING_TYPE -> CallDirection.OUTGOING
                         CallLog.Calls.MISSED_TYPE -> CallDirection.MISSED
                         // Declining/rejecting a call is NOT blocking the contact
                         CallLog.Calls.REJECTED_TYPE -> CallDirection.MISSED
-                        CallLog.Calls.BLOCKED_TYPE -> {
-                            if (isUserAllowed) CallDirection.MISSED else CallDirection.BLOCKED
-                        }
+                        CallLog.Calls.BLOCKED_TYPE -> CallDirection.BLOCKED
                         else -> CallDirection.INCOMING
                     }
-                    toInsert += CallLogEntity(
+
+                    val bucket = existingByKey.getOrPut(key) { mutableListOf() }
+                    val alreadyExists = bucket.any { existing ->
+                        areDuplicateCallLogs(
+                            existing.phoneNumber, existing.direction, existing.durationSeconds, existing.timestampMillis,
+                            cleaned, direction.name, duration, timestamp
+                        )
+                    }
+                    if (alreadyExists) continue
+
+                    val matchedContact = contactsByKey[key]
+                    val cachedName = cursor.getString(nameCol)?.takeIf { it.isNotBlank() }
+                        ?: matchedContact?.name
+                    val entity = CallLogEntity(
                         contactName = cachedName,
                         phoneNumber = cleaned,
                         label = if (direction == CallDirection.BLOCKED) "Blocked" else (matchedContact?.label ?: "Mobile"),
                         direction = direction.name,
                         timestampMillis = timestamp,
-                        durationSeconds = cursor.getLong(durCol),
+                        durationSeconds = duration,
                         avatarKey = matchedContact?.avatarKey,
                         photoCachePath = matchedContact?.photoCachePath,
                         isBlocked = direction == CallDirection.BLOCKED
                     )
+                    bucket += entity
+                    toInsert += entity
                 }
             }
         }

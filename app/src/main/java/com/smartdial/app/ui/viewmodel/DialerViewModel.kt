@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -43,6 +44,10 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     private val repository = app.repository
     private val prefsRepo = app.preferencesRepository
     private val photosRepo = app.googlePhotosRepository
+    private val blocklistManager = com.smartdial.app.data.spam.CommunityBlocklistManager(app)
+
+    private val _blocklistEntryCount = MutableStateFlow(blocklistManager.cachedCount())
+    val blocklistEntryCount: StateFlow<Int> = _blocklistEntryCount.asStateFlow()
 
     val photoSyncStatus: StateFlow<PhotoSyncStatus> = photosRepo.syncStatus
 
@@ -76,8 +81,9 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     val allCallLogs: StateFlow<List<CallEntry>> = combine(
         repository.callLogs,
-        contacts
-    ) { logs, allContacts ->
+        contacts,
+        repository.spamList
+    ) { logs, allContacts, spamEntries ->
         // Index all numbers (primary + additionalNumbers) for matching avatars and names
         val byKey = mutableMapOf<String, Contact>()
         for (c in allContacts) {
@@ -88,16 +94,38 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+        val spamByKey = mutableMapOf<String, SpamInfo>()
+        for (s in spamEntries) {
+            val k = DeviceTelephonySync.canonicalNumberKey(s.phoneNumber)
+                .ifEmpty { DeviceTelephonySync.canonicalNumberKey(s.normalizedNumber) }
+            if (k.isNotEmpty()) {
+                val existing = spamByKey[k]
+                if (existing == null || (s.isBlocked && !existing.isBlocked)) {
+                    spamByKey[k] = s
+                }
+            }
+        }
         logs.map { entry ->
             val key = DeviceTelephonySync.canonicalNumberKey(entry.phoneNumber)
             val contact = byKey[key]
-            if (contact != null) {
+            val spam = spamByKey[key]
+            val base = if (contact != null) {
                 entry.copy(
                     contactName = entry.contactName ?: contact.name,
                     avatarKey = entry.avatarKey ?: contact.avatarKey,
                     photoCachePath = contact.photoCachePath ?: entry.photoCachePath
                 )
             } else entry
+            if (spam != null) {
+                base.copy(
+                    isBlocked = base.isBlocked || spam.isBlocked,
+                    isSpam = true,
+                    spamReason = base.spamReason ?: spam.reason,
+                    direction = if (spam.isBlocked) com.smartdial.app.domain.model.CallDirection.BLOCKED
+                    else if (base.direction == com.smartdial.app.domain.model.CallDirection.BLOCKED) base.direction
+                    else com.smartdial.app.domain.model.CallDirection.SPAM
+                )
+            } else base
         }
     }.stateIn(
         viewModelScope,
@@ -143,15 +171,30 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         viewModelScope.launch {
+            val prefs = runCatching { prefsRepo.preferencesFlow.first() }.getOrNull()
+            val clearedAt = prefs?.callLogClearedAtMillis ?: 0L
             if (com.smartdial.app.telecom.PermissionHelper.isPermissionGranted(app, android.Manifest.permission.READ_CONTACTS) ||
                 com.smartdial.app.telecom.PermissionHelper.isPermissionGranted(app, android.Manifest.permission.READ_CALL_LOG)
             ) {
                 DeviceTelephonySync.syncFromDevice(
                     app,
                     app.database,
-                    app.photoCacheManager
+                    app.photoCacheManager,
+                    ignoreCallsBeforeMillis = clearedAt
                 )
                 photosRepo.refreshCacheMetrics()
+            } else {
+                DeviceTelephonySync.deduplicateExistingContacts(app.database)
+                DeviceTelephonySync.deduplicateExistingCallLogs(app.database)
+            }
+            if (prefs?.communityBlocklistEnabled != false) {
+                val res = blocklistManager.syncIfStale(prefs?.blocklistLastUpdatedMillis ?: 0L)
+                if (res != null) {
+                    _blocklistEntryCount.value = res.entryCount
+                    if (res.updated) {
+                        prefsRepo.setBlocklistLastUpdatedMillis(System.currentTimeMillis())
+                    }
+                }
             }
         }
     }
@@ -336,13 +379,75 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun removeContactPhoto(contactId: Long) {
         viewModelScope.launch {
+            app.photoCacheManager.deletePickedPhotosForKey("id_$contactId")
             repository.removeContactPhoto(contactId)
+        }
+    }
+
+    private fun syncSystemBlockState(phoneNumber: String, block: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) return
+        runCatching {
+            if (!android.provider.BlockedNumberContract.canCurrentUserBlockNumbers(app)) return
+            val resolver = app.contentResolver
+            val targetKey = DeviceTelephonySync.canonicalNumberKey(phoneNumber)
+            val cleaned = DeviceTelephonySync.cleanStoredNumber(phoneNumber)
+            if (block) {
+                if (cleaned.isNotBlank()) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, cleaned)
+                    }
+                    resolver.insert(android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI, values)
+                }
+            } else {
+                // Remove ALL matching entries from Android's system blocked list regardless of formatting
+                val idsToDelete = mutableListOf<Long>()
+                resolver.query(
+                    android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI,
+                    arrayOf(
+                        android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ID,
+                        android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER,
+                        android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_E164_NUMBER
+                    ),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndex(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ID)
+                    val origCol = cursor.getColumnIndex(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER)
+                    val e164Col = cursor.getColumnIndex(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_E164_NUMBER)
+                    while (cursor.moveToNext()) {
+                        val orig = if (origCol >= 0) cursor.getString(origCol).orEmpty() else ""
+                        val e164 = if (e164Col >= 0) cursor.getString(e164Col).orEmpty() else ""
+                        if (targetKey.isNotEmpty() && (
+                                DeviceTelephonySync.canonicalNumberKey(orig) == targetKey ||
+                                    DeviceTelephonySync.canonicalNumberKey(e164) == targetKey
+                                )
+                        ) {
+                            if (idCol >= 0) idsToDelete += cursor.getLong(idCol)
+                        }
+                    }
+                }
+                idsToDelete.forEach { id ->
+                    resolver.delete(
+                        android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI,
+                        "${android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ID} = ?",
+                        arrayOf(id.toString())
+                    )
+                }
+                if (cleaned.isNotBlank()) {
+                    android.provider.BlockedNumberContract.unblock(app, cleaned)
+                }
+                if (phoneNumber.isNotBlank() && phoneNumber != cleaned) {
+                    android.provider.BlockedNumberContract.unblock(app, phoneNumber)
+                }
+            }
         }
     }
 
     fun blockNumber(phoneNumber: String, reason: String = "Number from a high-volume spam pool.") {
         viewModelScope.launch {
             repository.blockNumber(phoneNumber, reason)
+            syncSystemBlockState(phoneNumber, block = true)
         }
     }
 
@@ -355,12 +460,17 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     fun unblockNumber(phoneNumber: String) {
         viewModelScope.launch {
             repository.unblockNumber(phoneNumber)
+            syncSystemBlockState(phoneNumber, block = false)
         }
     }
 
     fun unmarkSpam(phoneNumber: String) {
         viewModelScope.launch {
             repository.unmarkSpam(phoneNumber)
+            val stillBlocked = repository.lookupSpam(phoneNumber)?.isBlocked == true
+            if (!stillBlocked) {
+                syncSystemBlockState(phoneNumber, block = false)
+            }
         }
     }
 
@@ -376,10 +486,61 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun clearCallHistory() {
+    fun clearCallHistory(onDone: (() -> Unit)? = null) {
         viewModelScope.launch {
+            prefsRepo.setCallLogClearedAtMillis(System.currentTimeMillis())
             repository.clearCallHistory()
+            onDone?.invoke()
         }
+    }
+
+    fun clearFilteredCallLogs(ids: List<Long>, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            ids.forEach { repository.deleteCallLog(it) }
+            onDone?.invoke()
+        }
+    }
+
+    fun cleanDuplicateCallLogs(onDone: ((Int) -> Unit)? = null) {
+        viewModelScope.launch {
+            val removed = DeviceTelephonySync.deduplicateExistingCallLogs(app.database)
+            onDone?.invoke(removed)
+        }
+    }
+
+    fun deleteSelectedCallLogs(ids: List<Long>, deletedAllEntries: Boolean, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            if (deletedAllEntries) {
+                prefsRepo.setCallLogClearedAtMillis(System.currentTimeMillis())
+                repository.clearCallHistory()
+            } else {
+                ids.forEach { repository.deleteCallLog(it) }
+            }
+            onDone?.invoke()
+        }
+    }
+
+    fun setCommunityBlocklistEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setCommunityBlocklistEnabled(enabled) }
+    }
+
+    fun updateCommunityBlocklist(onDone: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            val result = blocklistManager.forceSync()
+            _blocklistEntryCount.value = result.entryCount
+            if (result.updated) {
+                prefsRepo.setBlocklistLastUpdatedMillis(System.currentTimeMillis())
+            }
+            onDone?.invoke(result.message)
+        }
+    }
+
+    fun addBlockedPrefix(prefix: String) {
+        viewModelScope.launch { prefsRepo.addBlockedPrefix(prefix) }
+    }
+
+    fun removeBlockedPrefix(prefix: String) {
+        viewModelScope.launch { prefsRepo.removeBlockedPrefix(prefix) }
     }
 
     fun setThemeStyle(style: ThemeStyle) {
@@ -420,14 +581,22 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun syncDeviceTelephony(onDone: ((String) -> Unit)? = null) {
         viewModelScope.launch {
+            val clearedAt = runCatching { prefsRepo.preferencesFlow.first().callLogClearedAtMillis }.getOrDefault(0L)
             val summary = DeviceTelephonySync.syncFromDevice(
                 app,
                 app.database,
-                app.photoCacheManager
+                app.photoCacheManager,
+                ignoreCallsBeforeMillis = clearedAt
             )
             photosRepo.refreshCacheMetrics()
-            val msg = if (summary.contactsImported > 0 || summary.callLogsImported > 0 || summary.photosCached > 0) {
-                "Synced ${summary.contactsImported} contacts, ${summary.photosCached} photos & ${summary.callLogsImported} logs"
+            val totalDupes = summary.duplicatesRemoved + summary.callLogDuplicatesRemoved
+            val msg = if (summary.contactsImported > 0 || summary.callLogsImported > 0 || summary.photosCached > 0 || totalDupes > 0) {
+                buildString {
+                    append("Synced ${summary.contactsImported} contacts, ${summary.photosCached} photos & ${summary.callLogsImported} logs")
+                    if (totalDupes > 0) {
+                        append(" (cleaned $totalDupes duplicates)")
+                    }
+                }
             } else {
                 "Device contacts, photos & call log up to date"
             }
